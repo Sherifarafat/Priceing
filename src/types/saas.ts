@@ -5,7 +5,7 @@ export type EntityStatus = 'Active' | 'Inactive'
 export type FeeType = 'PERCENTAGE' | 'FIXED'
 
 export type InvoiceStatus = 'PAID' | 'PARTIALLY_RETURNED' | 'PENDING' | 'REFUNDED' | 'CANCELLED'
-export type InvoicePaymentMethod = 'CASH' | 'CARD' | 'ONLINE' | 'QR_SCAN' | 'QR' | 'INSTAPAY'
+export type InvoicePaymentMethod = 'CASH' | 'CARD' | 'ONLINE' | 'QR_SCAN' | 'QR' | 'INSTAPAY' | 'SPLIT'
 export type InvoiceLayoutStyle = 'MODERN' | 'CLASSIC' | 'THERMAL_POS'
 export type InvoicePaperSize = 'A4' | '80MM'
 
@@ -138,6 +138,7 @@ export type MerchantFeatureKey =
   | 'activityFeed'
   | 'fastSellers'
   | 'scannerEndpoint'
+  | 'instapayAnimation'
 
 export type MerchantFeatures = Record<MerchantFeatureKey, boolean>
 
@@ -157,6 +158,7 @@ export const DEFAULT_MERCHANT_FEATURES: MerchantFeatures = {
   activityFeed: true,
   fastSellers: true,
   scannerEndpoint: true,
+  instapayAnimation: true,
 }
 
 export interface Merchant {

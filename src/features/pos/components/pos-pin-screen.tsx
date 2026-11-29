@@ -141,14 +141,14 @@ export function PosPinScreen({
               className='size-11 rounded-[14px] object-cover border border-[#e8ece8] dark:border-neutral-800 shadow-xs'
             />
           ) : (
-            <div className='size-11 rounded-[14px] bg-[#00d632] dark:bg-white text-[#061006] dark:text-black flex items-center justify-center font-black text-2xl shadow-xs'>
+            <div className='size-11 rounded-[14px] bg-[#101410] dark:bg-white text-white dark:text-black flex items-center justify-center font-black text-2xl shadow-xs'>
               {merchant.name ? merchant.name.charAt(0).toUpperCase() : 'G'}
             </div>
           )}
           <div>
             <h1 className='text-xl font-black tracking-tight text-[#101410] dark:text-neutral-100 flex items-center gap-2'>
               {merchant.name || 'GREEN POS'}
-              <span className='text-[11px] text-[#368449] dark:text-neutral-200 bg-[#e8f9ec] dark:bg-neutral-800 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider'>
+              <span className='text-[11px] text-[#59635a] dark:text-neutral-200 bg-[#f2f5f2] dark:bg-neutral-800 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider'>
                 POS Terminal
               </span>
             </h1>
@@ -216,7 +216,7 @@ export function PosPinScreen({
                   <div
                     className={`size-14 sm:size-16 rounded-full flex items-center justify-center text-lg sm:text-xl font-black transition-all shadow-xs ${
                       isSelected
-                        ? 'bg-[#00d632] text-[#061006] ring-4 ring-[#101410] dark:ring-white scale-105 shadow-md'
+                        ? 'bg-[#101410] text-white dark:bg-[#00d632] dark:text-[#061006] ring-4 ring-[#101410]/20 dark:ring-white scale-105 shadow-md'
                         : 'bg-[#f0f3f0] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 hover:bg-[#e4eae4] dark:hover:bg-[#262c27] border border-[#e8ece8] dark:border-neutral-800 group-hover:scale-102'
                     }`}
                   >
@@ -244,7 +244,7 @@ export function PosPinScreen({
               {selectedCashier.name}
             </h2>
             <p className='text-xs text-[#7a827b] dark:text-neutral-400 mt-0.5 flex items-center gap-1.5'>
-              <ShieldCheck className='size-3.5 text-[#00d632] dark:text-neutral-300' />
+              <ShieldCheck className='size-3.5 text-[#101410] dark:text-neutral-300' />
               <span>
                 {isAr
                   ? 'أدخل رمز PIN المكون من 4 أرقام لفتح نقطة البيع'
@@ -290,7 +290,7 @@ export function PosPinScreen({
               key={digit}
               type='button'
               onClick={() => handleDigit(digit)}
-              className='size-16 rounded-full bg-white dark:bg-[#242628] hover:bg-[#f0f8f1] dark:hover:bg-neutral-800 hover:border-[#00d632] dark:hover:border-neutral-500 active:scale-90 border border-[#e8ece8] dark:border-neutral-800 text-2xl font-bold text-[#101410] dark:text-white transition-all shadow-xs flex items-center justify-center font-mono cursor-pointer'
+              className='size-16 rounded-full bg-white dark:bg-[#242628] hover:bg-[#f2f5f2] dark:hover:bg-neutral-800 hover:border-[#101410] dark:hover:border-neutral-500 active:scale-90 border border-[#e8ece8] dark:border-neutral-800 text-2xl font-bold text-[#101410] dark:text-white transition-all shadow-xs flex items-center justify-center font-mono cursor-pointer'
             >
               {digit}
             </button>
@@ -307,7 +307,7 @@ export function PosPinScreen({
           <button
             type='button'
             onClick={() => handleDigit('0')}
-            className='size-16 rounded-full bg-white dark:bg-[#242628] hover:bg-[#f0f8f1] dark:hover:bg-neutral-800 hover:border-[#00d632] dark:hover:border-neutral-500 active:scale-90 border border-[#e8ece8] dark:border-neutral-800 text-2xl font-bold text-[#101410] dark:text-white transition-all shadow-xs flex items-center justify-center font-mono cursor-pointer'
+            className='size-16 rounded-full bg-white dark:bg-[#242628] hover:bg-[#f2f5f2] dark:hover:bg-neutral-800 hover:border-[#101410] dark:hover:border-neutral-500 active:scale-90 border border-[#e8ece8] dark:border-neutral-800 text-2xl font-bold text-[#101410] dark:text-white transition-all shadow-xs flex items-center justify-center font-mono cursor-pointer'
           >
             0
           </button>
@@ -324,7 +324,7 @@ export function PosPinScreen({
         {/* Quick hint */}
         <p className='text-[11px] text-[#7a827b] dark:text-neutral-400 text-center mt-6'>
           {isAr ? 'الرقم الافتراضي لأي كاشير جديد هو ' : 'Default PIN for new cashiers is '}
-          <code className='text-[#061006] dark:text-white font-mono font-bold bg-[#e8f9ec] dark:bg-neutral-800 border border-[#00d632]/30 dark:border-neutral-700 px-2 py-0.5 rounded-md'>
+          <code className='text-[#101410] dark:text-white font-mono font-bold bg-[#f2f5f2] dark:bg-neutral-800 border border-[#e8ece8] dark:border-neutral-700 px-2 py-0.5 rounded-md'>
             1234
           </code>
         </p>
@@ -334,8 +334,8 @@ export function PosPinScreen({
       <div className='text-center text-xs text-[#7a827b] dark:text-neutral-400 flex items-center justify-center gap-2'>
         <span>GREEN POS • Paperless Engine</span>
         <span>•</span>
-        <span className='flex items-center gap-1.5 text-[#368449] dark:text-neutral-300 font-bold'>
-          <span className='size-2 rounded-full bg-[#00d632] dark:bg-white inline-block animate-pulse' />
+        <span className='flex items-center gap-1.5 text-[#59635a] dark:text-neutral-300 font-bold'>
+          <span className='size-2 rounded-full bg-[#101410] dark:bg-white inline-block animate-pulse' />
           PAPERLESS MODE ON
         </span>
       </div>

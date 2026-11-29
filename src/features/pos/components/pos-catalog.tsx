@@ -1,12 +1,18 @@
 import * as React from 'react'
 import {
-  Barcode,
   Package,
   Briefcase,
-  Search,
+  LayoutGrid,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDirection } from '@/context/direction-provider'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import type { Product, Category, ServiceCategory } from '@/types/saas'
 import type { POSCartItem } from '../types'
 
@@ -26,6 +32,12 @@ interface PosCatalogProps {
   serviceCategories?: ServiceCategory[]
   services?: PosSellableService[]
   cartItems: POSCartItem[]
+  catalogMode: 'PRODUCTS' | 'SERVICES'
+  onCatalogModeChange: (mode: 'PRODUCTS' | 'SERVICES') => void
+  search: string
+  onSearchChange: (val: string) => void
+  searchInputRef: React.RefObject<HTMLInputElement | null>
+  searchSubmitRef?: React.MutableRefObject<(() => void) | null>
   onAddToCart: (product: Product) => void
   onAddServiceToCart?: (service: PosSellableService) => void
   onBarcodeNotFound?: (barcode: string) => void
@@ -80,6 +92,12 @@ export function PosCatalog({
   serviceCategories = [],
   services = [],
   cartItems,
+  catalogMode,
+  onCatalogModeChange,
+  search,
+  onSearchChange,
+  searchInputRef,
+  searchSubmitRef,
   onAddToCart,
   onAddServiceToCart,
   onBarcodeNotFound,
@@ -87,15 +105,14 @@ export function PosCatalog({
 }: PosCatalogProps) {
   const { dir } = useDirection()
   const isAr = dir === 'rtl'
-  const [catalogMode, setCatalogMode] = React.useState<'PRODUCTS' | 'SERVICES'>('PRODUCTS')
-  const [search, setSearch] = React.useState('')
   const [selectedCategory, setSelectedCategory] = React.useState<string>('ALL')
-  const barcodeInputRef = React.useRef<HTMLInputElement>(null)
+  const barcodeInputRef = searchInputRef
+  const setSearch = onSearchChange
   const autoScanTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastHandledScanRef = React.useRef<{ code: string; at: number }>({ code: '', at: 0 })
 
   const handleSwitchMode = (next: 'PRODUCTS' | 'SERVICES') => {
-    setCatalogMode(next)
+    onCatalogModeChange(next)
     setSelectedCategory('ALL')
     setSearch('')
   }
@@ -135,11 +152,15 @@ export function PosCatalog({
       const matched = findProductByBarcode(normalized)
       if (matched) {
         lastHandledScanRef.current = { code: normalized, at: now }
+        const availableStock = Math.max(0, matched.stocks ?? 0)
+        const currentInCart = cartItems.find((i) => i.product.id === matched.id)?.quantity || 0
         onAddToCart(matched)
         setSearch('')
-        toast.success(isAr ? `تمت الإضافة: ${matched.name}` : `Added: ${matched.name}`, {
-          duration: 1500,
-        })
+        if (availableStock > 0 && currentInCart < availableStock) {
+          toast.success(isAr ? `تمت الإضافة: ${matched.name}` : `Added: ${matched.name}`, {
+            duration: 1500,
+          })
+        }
         return true
       }
 
@@ -150,7 +171,7 @@ export function PosCatalog({
       }
       return false
     },
-    [findProductByBarcode, onAddToCart, onBarcodeNotFound]
+    [findProductByBarcode, cartItems, onAddToCart, onBarcodeNotFound, isAr, setSearch]
   )
 
   // Global Hardware Barcode Scanner listener (CAPTURE phase):
@@ -331,9 +352,8 @@ export function PosCatalog({
     })
   }, [services, selectedCategory, search])
 
-  // Barcode input submit (Enter key in search box)
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
+  // Barcode input submit (Enter key in header search box)
+  const handleBarcodeSubmit = React.useCallback(() => {
     if (!search.trim()) return
 
     if (catalogMode === 'SERVICES') {
@@ -360,175 +380,125 @@ export function PosCatalog({
     } else {
       onBarcodeNotFound?.(search.trim())
     }
-  }
+  }, [
+    search,
+    catalogMode,
+    filteredServices,
+    onAddServiceToCart,
+    setSearch,
+    commitScannedBarcode,
+    products,
+    onAddToCart,
+    onBarcodeNotFound,
+  ])
+
+  React.useEffect(() => {
+    if (searchSubmitRef) {
+      searchSubmitRef.current = handleBarcodeSubmit
+    }
+    return () => {
+      if (searchSubmitRef) {
+        searchSubmitRef.current = null
+      }
+    }
+  }, [searchSubmitRef, handleBarcodeSubmit])
 
   return (
-    <main className='h-full min-h-0 bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 rounded-[18px] p-4 sm:p-5 shadow-[0_4px_18px_rgba(16,32,16,0.024)] dark:shadow-none flex flex-col overflow-hidden transition-colors'>
-      {/* ── Top Bar: Products/Services Switch + Heading + Search ── */}
-      <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shrink-0'>
-        <div className='flex items-center gap-3 flex-wrap'>
-          <div>
-            <div className='text-[11px] font-extrabold uppercase tracking-[1.5px] text-[#7a827b] dark:text-neutral-400'>
-              {isAr ? 'نقطة البيع' : 'Point of sale'}
-            </div>
-            <h2 className='text-xl sm:text-2xl font-black text-[#101410] dark:text-neutral-100 tracking-tight mt-0.5'>
-              {catalogMode === 'PRODUCTS'
-                ? isAr
-                  ? 'قائمة المنتجات'
-                  : 'Products Catalog'
-                : isAr
-                  ? 'قائمة الخدمات'
-                  : 'Services Catalog'}
-            </h2>
-          </div>
-
-          {/* Segmented Products <-> Services Switch */}
-          <div className='inline-flex items-center p-1 rounded-[12px] bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-800'>
-            <button
-              type='button'
-              onClick={() => handleSwitchMode('PRODUCTS')}
-              className={`h-8 px-3 rounded-[9px] text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
-                catalogMode === 'PRODUCTS'
-                  ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                  : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
-              }`}
-            >
-              <Package className='size-3.5' />
-              <span>{isAr ? 'المنتجات' : 'Products'}</span>
-              <span className='font-mono text-[10px] opacity-75'>({products.length})</span>
-            </button>
-            <button
-              type='button'
-              onClick={() => handleSwitchMode('SERVICES')}
-              className={`h-8 px-3 rounded-[9px] text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
-                catalogMode === 'SERVICES'
-                  ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                  : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
-              }`}
-            >
-              <Briefcase className='size-3.5' />
-              <span>{isAr ? 'الخدمات' : 'Services'}</span>
-              <span className='font-mono text-[10px] opacity-75'>({services.length})</span>
-            </button>
-          </div>
+    <main className='h-full min-h-0 flex flex-col overflow-hidden transition-colors'>
+      {/* ── Top Controls: Switch (Right) & Category Dropdown (Left) ── */}
+      <div
+        className={`flex items-center justify-between gap-3 mb-3 shrink-0 flex-wrap ${
+          isAr ? 'flex-row' : 'flex-row-reverse'
+        }`}
+      >
+        {/* Right: Segmented Products <-> Services Switch */}
+        <div className='inline-flex items-center p-1 rounded-[12px] bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 shadow-[0_2px_10px_rgba(16,32,16,0.024)] dark:shadow-none'>
+          <button
+            type='button'
+            onClick={() => handleSwitchMode('PRODUCTS')}
+            className={`h-8 px-3.5 rounded-[9px] text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+              catalogMode === 'PRODUCTS'
+                ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
+                : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
+            }`}
+          >
+            <Package className='size-3.5' />
+            <span>{isAr ? 'المنتجات' : 'Products'}</span>
+            <span className='font-mono text-[10px] opacity-75'>({products.length})</span>
+          </button>
+          <button
+            type='button'
+            onClick={() => handleSwitchMode('SERVICES')}
+            className={`h-8 px-3.5 rounded-[9px] text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+              catalogMode === 'SERVICES'
+                ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
+                : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
+            }`}
+          >
+            <Briefcase className='size-3.5' />
+            <span>{isAr ? 'الخدمات' : 'Services'}</span>
+            <span className='font-mono text-[10px] opacity-75'>({services.length})</span>
+          </button>
         </div>
 
-        <div className='flex items-center gap-2 w-full sm:w-auto'>
-          {catalogMode === 'PRODUCTS' && (
-            <span
-              className='hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[9px] bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-800 text-[11px] font-bold text-[#101410] dark:text-neutral-200 shrink-0'
-              title={
-                isAr
-                  ? 'يمكنك مسح أي باركود بالاسكانر مباشرة في أي وقت بدون الوقوف في خانة البحث'
-                  : 'Scan any barcode anytime — no need to focus the search box'
-              }
+        {/* Left: Portal-Driven Category Filter Dropdown (Products OR Services) */}
+        <div className='w-full sm:w-auto sm:min-w-[215px]'>
+          <Select value={selectedCategory} onValueChange={setSelectedCategory} dir={dir}>
+            <SelectTrigger className='w-full h-10 rounded-[12px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800 text-xs font-bold text-[#101410] dark:text-neutral-100 shadow-[0_2px_10px_rgba(16,32,16,0.024)] dark:shadow-none px-3.5 gap-2 cursor-pointer'>
+              <div className='flex items-center gap-2 truncate'>
+                <LayoutGrid className='size-3.5 text-[#7a827b] dark:text-neutral-400 shrink-0' />
+                <SelectValue placeholder={isAr ? 'اختر التصنيف' : 'Select category'} />
+              </div>
+            </SelectTrigger>
+            <SelectContent
+              dir={dir}
+              className='rounded-[12px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800'
             >
-              <span className='size-2 rounded-full bg-[#00d632] dark:bg-white animate-pulse' />
-              <span>{isAr ? 'الاسكانر جاهز' : 'Scanner Ready'}</span>
-            </span>
-          )}
-          <form onSubmit={handleBarcodeSubmit} className='relative w-full sm:w-[240px]'>
-            {catalogMode === 'PRODUCTS' ? (
-              <Barcode className='size-4 text-[#7a827b] dark:text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none' />
-            ) : (
-              <Search className='size-4 text-[#7a827b] dark:text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none' />
-            )}
-            <input
-              ref={barcodeInputRef}
-              type='text'
-              placeholder={
-                catalogMode === 'PRODUCTS'
+              <SelectItem value='ALL' className='text-xs font-bold cursor-pointer'>
+                {catalogMode === 'PRODUCTS'
                   ? isAr
-                    ? 'بحث أو مسح باركود...'
-                    : 'Search or scan barcode...'
+                    ? `كل الأقسام (${products.length})`
+                    : `All Categories (${products.length})`
                   : isAr
-                    ? 'ابحث عن خدمة...'
-                    : 'Search services...'
-              }
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className='w-full ps-9 pe-3 py-2.5 text-sm border border-[#e8ece8] dark:border-neutral-800 rounded-[10px] outline-none focus:border-[#00d632] dark:focus:border-neutral-400 bg-white dark:bg-[#242628] text-[#101410] dark:text-neutral-100 transition-colors placeholder:text-[#929a92] dark:placeholder:text-neutral-500'
-            />
-          </form>
+                    ? `كل التصنيفات (${services.length})`
+                    : `All Categories (${services.length})`}
+              </SelectItem>
+
+              {catalogMode === 'PRODUCTS'
+                ? categories.map((cat) => {
+                    const count = products.filter((p) => p.categoryId === cat.id).length
+                    return (
+                      <SelectItem
+                        key={cat.id}
+                        value={cat.id}
+                        className='text-xs font-semibold cursor-pointer'
+                      >
+                        {cat.name} ({count})
+                      </SelectItem>
+                    )
+                  })
+                : serviceCategories.map((cat) => {
+                    const count = services.filter((s) => s.categoryId === cat.id).length
+                    return (
+                      <SelectItem
+                        key={cat.id}
+                        value={cat.id}
+                        className='text-xs font-semibold cursor-pointer'
+                      >
+                        {cat.name} ({count})
+                      </SelectItem>
+                    )
+                  })}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
-      {/* ── Portal-Driven Category Filter Pills (Products OR Services) ── */}
-      {catalogMode === 'PRODUCTS' && categories.length > 0 && (
-        <div className='flex items-center gap-2 overflow-x-auto pb-2 mb-3 shrink-0 no-scrollbar'>
-          <button
-            type='button'
-            onClick={() => setSelectedCategory('ALL')}
-            className={`px-3.5 py-2 rounded-[9px] text-xs font-bold transition-all shrink-0 cursor-pointer ${
-              selectedCategory === 'ALL'
-                ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                : 'bg-[#f2f5f2] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 hover:bg-[#e8ece8] dark:hover:bg-[#323538]'
-            }`}
-          >
-            {isAr ? `الكل (${products.length})` : `All (${products.length})`}
-          </button>
-
-          {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.id
-            const count = products.filter((p) => p.categoryId === cat.id).length
-            return (
-              <button
-                key={cat.id}
-                type='button'
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-2 rounded-[9px] text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                    : 'bg-[#f2f5f2] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 hover:bg-[#e8ece8] dark:hover:bg-[#323538]'
-                }`}
-              >
-                {cat.name} ({count})
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {catalogMode === 'SERVICES' && serviceCategories.length > 0 && (
-        <div className='flex items-center gap-2 overflow-x-auto pb-2 mb-3 shrink-0 no-scrollbar'>
-          <button
-            type='button'
-            onClick={() => setSelectedCategory('ALL')}
-            className={`px-3.5 py-2 rounded-[9px] text-xs font-bold transition-all shrink-0 cursor-pointer ${
-              selectedCategory === 'ALL'
-                ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                : 'bg-[#f2f5f2] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 hover:bg-[#e8ece8] dark:hover:bg-[#323538]'
-            }`}
-          >
-            {isAr ? `الكل (${services.length})` : `All (${services.length})`}
-          </button>
-
-          {serviceCategories.map((cat) => {
-            const isSelected = selectedCategory === cat.id
-            const count = services.filter((s) => s.categoryId === cat.id).length
-            return (
-              <button
-                key={cat.id}
-                type='button'
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-2 rounded-[9px] text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
-                    : 'bg-[#f2f5f2] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 hover:bg-[#e8ece8] dark:hover:bg-[#323538]'
-                }`}
-              >
-                {cat.name} ({count})
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {/* ── Cards Grid (Scrollable — 5 items per row for BOTH Products & Services) ── */}
+      {/* ── Cards Grid (Scrollable — built directly from items) ── */}
       <div className='flex-1 min-h-0 overflow-y-auto pe-1 pb-1'>
         {catalogMode === 'SERVICES' ? (
           filteredServices.length === 0 ? (
-            <div className='text-center py-16 px-4 bg-[#fafbfa] dark:bg-[#242628] rounded-[14px] border border-dashed border-[#e8ece8] dark:border-neutral-800 text-[#7a827b] dark:text-neutral-400 my-auto'>
+            <div className='text-center py-16 px-4 bg-white dark:bg-[#1E1F20] rounded-[16px] border border-dashed border-[#e8ece8] dark:border-neutral-800 text-[#7a827b] dark:text-neutral-400 my-auto'>
               <Briefcase className='size-10 mx-auto mb-2 text-[#929a92] dark:text-neutral-500' />
               <p className='font-bold text-sm text-[#101410] dark:text-neutral-100'>
                 {isAr ? 'لا توجد خدمات مسجلة في هذا التصنيف' : 'No services found in this category'}
@@ -540,7 +510,7 @@ export function PosCatalog({
               </p>
             </div>
           ) : (
-            <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 pt-2'>
+            <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 pt-2'>
               {filteredServices.map((svc) => {
                 const cartKey = `svc-${svc.id}`
                 const inCartItem = cartItems.find((i) => i.product.id === cartKey)
@@ -551,52 +521,28 @@ export function PosCatalog({
                     key={svc.id}
                     type='button'
                     onClick={() => onAddServiceToCart?.(svc)}
-                    className={`group relative p-3 rounded-[13px] border text-start bg-white dark:bg-[#242628] transition-all hover:border-[#00d632] dark:hover:border-neutral-500 hover:-translate-y-0.5 hover:shadow-[0_7px_18px_rgba(16,32,16,0.06)] dark:hover:shadow-none flex flex-col justify-between cursor-pointer min-h-[148px] ${
+                    className={`group relative p-3.5 rounded-[14px] border text-center bg-white dark:bg-[#1E1F20] hover:dark:bg-[#242628] transition-all hover:border-[#101410] dark:hover:border-neutral-500 hover:-translate-y-0.5 hover:shadow-[0_7px_18px_rgba(16,32,16,0.06)] dark:hover:shadow-none flex items-center justify-center cursor-pointer min-h-[115px] ${
                       qtyInCart > 0
-                        ? 'border-[#00d632] dark:border-white shadow-[0_2px_10px_rgba(0,214,50,0.15)] dark:shadow-none ring-1 ring-[#00d632] dark:ring-white'
+                        ? 'border-[#101410] dark:border-white shadow-xs dark:shadow-none ring-1 ring-[#101410] dark:ring-white'
                         : 'border-[#e8ece8] dark:border-neutral-800'
                     }`}
                   >
                     {qtyInCart > 0 && (
-                      <span className='absolute -top-2 -end-2 z-10 size-6 rounded-full bg-[#00d632] dark:bg-white text-[#061006] dark:text-black text-xs font-black flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-[#1E1F20]'>
+                      <span className='absolute -top-2 -end-2 z-10 size-6 rounded-full bg-[#101410] dark:bg-white text-white dark:text-black text-xs font-black flex items-center justify-center shadow-sm ring-2 ring-[#f5f7f5] dark:ring-[#131314]'>
                         {qtyInCart}
                       </span>
                     )}
 
-                    <div className='w-full space-y-1.5'>
-                      <div className='flex items-center justify-between gap-1'>
-                        <span className='inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#f2f5f2] dark:bg-[#282A2C] text-[10px] font-bold text-[#59635a] dark:text-neutral-300 truncate max-w-full'>
-                          <Briefcase className='size-3 shrink-0' />
-                          <span className='truncate'>{svc.categoryName}</span>
-                        </span>
-                      </div>
-
-                      <h3 className='font-extrabold text-xs text-[#101410] dark:text-neutral-100 line-clamp-2 leading-snug'>
-                        {svc.name}
-                      </h3>
-
-                      {svc.description && (
-                        <p className='text-[10px] text-[#7a827b] dark:text-neutral-400 line-clamp-2 leading-relaxed'>
-                          {svc.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className='w-full mt-2 pt-2 border-t border-[#f0f2f0] dark:border-neutral-800/80 flex items-center justify-between gap-1'>
-                      <span className='text-[9.5px] text-[#7a827b] dark:text-neutral-400 truncate max-w-[85px]'>
-                        {svc.parentServiceName}
-                      </span>
-                      <strong className='text-xs font-black text-[#111] dark:text-white font-mono shrink-0' dir='ltr'>
-                        E£ {svc.price.toFixed(2)}
-                      </strong>
-                    </div>
+                    <h3 className='font-black text-sm text-[#101410] dark:text-neutral-100 line-clamp-3 leading-snug text-center w-full'>
+                      {svc.name}
+                    </h3>
                   </button>
                 )
               })}
             </div>
           )
         ) : filteredProducts.length === 0 ? (
-          <div className='text-center py-16 px-4 bg-[#fafbfa] dark:bg-[#242628] rounded-[14px] border border-dashed border-[#e8ece8] dark:border-neutral-800 text-[#7a827b] dark:text-neutral-400 my-auto'>
+          <div className='text-center py-16 px-4 bg-white dark:bg-[#1E1F20] rounded-[16px] border border-dashed border-[#e8ece8] dark:border-neutral-800 text-[#7a827b] dark:text-neutral-400 my-auto'>
             <Package className='size-10 mx-auto mb-2 text-[#929a92] dark:text-neutral-500' />
             <p className='font-bold text-sm text-[#101410] dark:text-neutral-100'>
               {isAr ? 'لا توجد منتجات مسجلة لهذا المتجر أو الفرع' : 'No products found for this store or branch'}
@@ -608,41 +554,67 @@ export function PosCatalog({
             </p>
           </div>
         ) : (
-          <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 pt-2'>
+          <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 pt-2'>
             {filteredProducts.map((prod) => {
               const inCartItem = cartItems.find((i) => i.product.id === prod.id)
               const qtyInCart = inCartItem?.quantity || 0
+              const stockQty = Math.max(0, prod.stocks ?? 0)
+              const isOutOfStock = stockQty === 0
+              const isLowStock = stockQty > 0 && stockQty <= 5
 
               return (
                 <button
                   key={prod.id}
                   type='button'
                   onClick={() => onAddToCart(prod)}
-                  className={`group relative p-2.5 rounded-[13px] border text-start bg-white dark:bg-[#242628] transition-all hover:border-[#00d632] dark:hover:border-neutral-500 hover:-translate-y-0.5 hover:shadow-[0_7px_18px_rgba(16,32,16,0.06)] dark:hover:shadow-none flex flex-col justify-between cursor-pointer ${
-                    qtyInCart > 0
-                      ? 'border-[#00d632] dark:border-white shadow-[0_2px_10px_rgba(0,214,50,0.15)] dark:shadow-none ring-1 ring-[#00d632] dark:ring-white'
-                      : 'border-[#e8ece8] dark:border-neutral-800'
+                  className={`group relative p-2.5 rounded-[14px] border text-start bg-white dark:bg-[#1E1F20] transition-all flex flex-col justify-between ${
+                    isOutOfStock
+                      ? 'opacity-65 border-[#e8ece8] dark:border-neutral-800 cursor-not-allowed'
+                      : qtyInCart > 0
+                        ? 'hover:dark:bg-[#242628] border-[#101410] dark:border-white shadow-xs dark:shadow-none ring-1 ring-[#101410] dark:ring-white hover:-translate-y-0.5 cursor-pointer'
+                        : 'hover:dark:bg-[#242628] border-[#e8ece8] dark:border-neutral-800 hover:border-[#101410] dark:hover:border-neutral-500 hover:-translate-y-0.5 hover:shadow-[0_7px_18px_rgba(16,32,16,0.06)] dark:hover:shadow-none cursor-pointer'
                   }`}
                 >
                   {/* Cart Quantity Badge */}
                   {qtyInCart > 0 && (
-                    <span className='absolute -top-2 -end-2 z-10 size-6 rounded-full bg-[#00d632] dark:bg-white text-[#061006] dark:text-black text-xs font-black flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-[#1E1F20]'>
+                    <span className='absolute -top-2 -end-2 z-10 size-6 rounded-full bg-[#101410] dark:bg-white text-white dark:text-black text-xs font-black flex items-center justify-center shadow-sm ring-2 ring-[#f5f7f5] dark:ring-[#131314]'>
                       {qtyInCart}
                     </span>
                   )}
 
                   <div className='w-full'>
-                    {/* Product Image */}
-                    <div className='w-full h-20 rounded-[10px] bg-[#f4f7f4] dark:bg-[#1e231f] flex items-center justify-center mb-2 overflow-hidden text-[#101410] dark:text-neutral-200 border border-[#edf1ed] dark:border-neutral-800'>
+                    {/* Square Product Image (Full-bleed studio framing + live stock badge) */}
+                    <div className='relative w-full aspect-square rounded-[12px] bg-[#f4f5f4] dark:bg-[#282A2C] flex items-center justify-center mb-2.5 overflow-hidden border border-[#edf1ed] dark:border-neutral-800'>
                       {prod.imageUrl ? (
                         <img
                           src={prod.imageUrl}
                           alt={prod.name}
                           loading='lazy'
-                          className='w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
+                          className={`w-full h-full object-cover object-center transition-transform duration-300 ${
+                            isOutOfStock ? 'grayscale-[55%]' : 'group-hover:scale-105'
+                          }`}
                         />
                       ) : (
-                        <Package className='size-6 text-[#19832e]/70 dark:text-neutral-400' />
+                        <Package className='size-8 text-[#929a92]' />
+                      )}
+
+                      {/* Live Warehouse Stock Pill */}
+                      {isOutOfStock ? (
+                        <div className='absolute inset-0 bg-black/45 flex items-center justify-center p-2'>
+                          <span className='px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black shadow-sm'>
+                            {isAr ? 'نفذ من المخزن' : 'Out of Stock'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span
+                          className={`absolute top-1.5 start-1.5 px-2 py-0.5 rounded-full text-[10px] font-black font-mono backdrop-blur-xs shadow-2xs ${
+                            isLowStock
+                              ? 'bg-amber-500/90 text-white'
+                              : 'bg-black/65 text-white'
+                          }`}
+                        >
+                          {isAr ? `متبقي ${stockQty}` : `${stockQty} left`}
+                        </span>
                       )}
                     </div>
 

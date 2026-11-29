@@ -8,7 +8,9 @@ import { PosCatalog, type PosSellableService } from './components/pos-catalog'
 import { PosCart } from './components/pos-cart'
 import { PosCheckoutModal } from './components/pos-checkout-modal'
 import { PosReturnModal } from './components/pos-return-modal'
-import type { POSCartItem, PaymentMethod } from './types'
+import { PosHeldOrdersModal } from './components/pos-held-orders-modal'
+import { PosInvoiceSearchModal } from './components/pos-invoice-search-modal'
+import type { POSCartItem, PaymentMethod, HeldOrder } from './types'
 import type { Branch, User, Product, Invoice, Merchant, Category } from '@/types/saas'
 import { toast } from 'sonner'
 
@@ -75,9 +77,38 @@ export function POSTerminalView() {
     fetchFromBackend,
   } = useSaaSStore()
 
-  // Always pull fresh products, categories, and branches from SQLite on POS mount
+  // Always pull fresh products, stocks, categories, and branches from SQLite on mount,
+  // tab focus/visibility, cross-tab warehouse updates (BroadcastChannel), and periodically
   React.useEffect(() => {
-    fetchFromBackend().catch(() => {})
+    const syncNow = () => {
+      fetchFromBackend().catch(() => {})
+    }
+
+    syncNow()
+
+    const handleVisibility = () => {
+      if (!document.hidden) syncNow()
+    }
+
+    window.addEventListener('focus', syncNow)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    let bc: BroadcastChannel | null = null
+    try {
+      bc = new BroadcastChannel('saas_inventory_sync')
+      bc.onmessage = () => syncNow()
+    } catch {}
+
+    const timer = window.setInterval(() => {
+      if (!document.hidden) syncNow()
+    }, 10000)
+
+    return () => {
+      window.removeEventListener('focus', syncNow)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.clearInterval(timer)
+      if (bc) bc.close()
+    }
   }, [fetchFromBackend])
 
   const [isReturnOpen, setIsReturnOpen] = React.useState(false)
@@ -121,7 +152,37 @@ export function POSTerminalView() {
   const [activeBranch, setActiveBranch] = React.useState<Branch | null>(null)
   const [activeCashier, setActiveCashier] = React.useState<User | null>(null)
   const [cartItems, setCartItems] = React.useState<POSCartItem[]>([])
+  const [discountPercent, setDiscountPercent] = React.useState<number>(0)
   const [isCheckoutOpen, setIsCheckoutOpen] = React.useState(false)
+  const [isHeldOrdersOpen, setIsHeldOrdersOpen] = React.useState(false)
+  const [isInvoiceSearchOpen, setIsInvoiceSearchOpen] = React.useState(false)
+  const [catalogMode, setCatalogMode] = React.useState<'PRODUCTS' | 'SERVICES'>('PRODUCTS')
+  const [searchQuery, setSearchQuery] = React.useState('')
+  const searchInputRef = React.useRef<HTMLInputElement>(null)
+  const searchSubmitRef = React.useRef<(() => void) | null>(null)
+
+  // Held Orders (persisted per merchant in localStorage)
+  const heldStorageKey = `pos_held_orders_${activeMerchant.id}`
+  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([])
+
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(heldStorageKey)
+      setHeldOrders(raw ? JSON.parse(raw) : [])
+    } catch {
+      setHeldOrders([])
+    }
+  }, [heldStorageKey])
+
+  const persistHeldOrders = React.useCallback(
+    (next: HeldOrder[]) => {
+      setHeldOrders(next)
+      try {
+        localStorage.setItem(heldStorageKey, JSON.stringify(next))
+      } catch {}
+    },
+    [heldStorageKey]
+  )
 
   // Categories strictly from Portal for this merchant (and branch or global)
   const storeCategories: Category[] = React.useMemo(() => {
@@ -196,6 +257,24 @@ export function POSTerminalView() {
     })
   }, [products, activeMerchant, activeBranch])
 
+  // Keep cart items' product stock snapshots synced when warehouse inventory changes
+  React.useEffect(() => {
+    if (cartItems.length === 0) return
+    setCartItems((prev) => {
+      let changed = false
+      const next = prev.map((item) => {
+        if (item.product.id.startsWith('svc-')) return item
+        const fresh = storeProducts.find((p) => p.id === item.product.id)
+        if (fresh && fresh.stocks !== item.product.stocks) {
+          changed = true
+          return { ...item, product: fresh }
+        }
+        return item
+      })
+      return changed ? next : prev
+    })
+  }, [storeProducts, cartItems.length])
+
   // Cashiers & Staff strictly for this merchant
   const merchantStaff: User[] = React.useMemo(() => {
     const staffList = users.filter((u) => u.merchantId === activeMerchant.id)
@@ -227,34 +306,64 @@ export function POSTerminalView() {
     ]
   }, [users, activeMerchant])
 
-  // Add product to cart
-  const handleAddToCart = React.useCallback((product: Product) => {
-    playBeep('scan')
-    setCartItems((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id)
-      if (existing) {
-        return prev.map((i) =>
-          i.product.id === product.id
-            ? {
-                ...i,
-                quantity: i.quantity + 1,
-                total: (i.quantity + 1) * i.unitPrice,
-              }
-            : i
-        )
-      } else {
-        return [
-          ...prev,
-          {
-            product,
-            quantity: 1,
-            unitPrice: product.price,
-            total: product.price,
-          },
-        ]
+  // Add product to cart (enforces live warehouse stock for real products)
+  const handleAddToCart = React.useCallback(
+    (product: Product) => {
+      const isService = product.id.startsWith('svc-')
+      if (!isService) {
+        const latestProd = storeProducts.find((p) => p.id === product.id) || product
+        const availableStock = Math.max(0, latestProd.stocks ?? 0)
+        if (availableStock <= 0) {
+          playBeep('error')
+          toast.error(
+            isAr
+              ? `المنتج "${latestProd.name}" نفذ من المخزن (الكمية 0) ولا يمكن بيعه`
+              : `"${latestProd.name}" is out of stock (0 available)`
+          )
+          return
+        }
+
+        const currentInCart = cartItems.find((i) => i.product.id === product.id)?.quantity || 0
+        if (currentInCart >= availableStock) {
+          playBeep('error')
+          toast.error(
+            isAr
+              ? `الكمية المتاحة في المخزن من "${latestProd.name}" هي ${availableStock} فقط`
+              : `Only ${availableStock} units of "${latestProd.name}" available in stock`
+          )
+          return
+        }
       }
-    })
-  }, [])
+
+      playBeep('scan')
+      setCartItems((prev) => {
+        const existing = prev.find((i) => i.product.id === product.id)
+        if (existing) {
+          return prev.map((i) =>
+            i.product.id === product.id
+              ? {
+                  ...i,
+                  product,
+                  quantity: i.quantity + 1,
+                  total: (i.quantity + 1) * i.unitPrice,
+                }
+              : i
+          )
+        } else {
+          return [
+            ...prev,
+            {
+              product,
+              quantity: 1,
+              unitPrice: product.price,
+              total: product.price,
+            },
+          ]
+        }
+      })
+    },
+    [storeProducts, cartItems, isAr]
+  )
 
   const handleBarcodeNotFound = React.useCallback((code: string) => {
     playBeep('error')
@@ -283,8 +392,25 @@ export function POSTerminalView() {
     [activeMerchant.id, handleAddToCart]
   )
 
-  // Update quantity
+  // Update quantity (enforces live warehouse stock ceiling)
   const handleUpdateQuantity = (productId: string, delta: number) => {
+    if (delta > 0 && !productId.startsWith('svc-')) {
+      const latestProd = storeProducts.find((p) => p.id === productId)
+      const existingItem = cartItems.find((i) => i.product.id === productId)
+      if (latestProd && existingItem) {
+        const availableStock = Math.max(0, latestProd.stocks ?? 0)
+        if (existingItem.quantity + delta > availableStock) {
+          playBeep('error')
+          toast.error(
+            isAr
+              ? `الكمية المتاحة في المخزن من "${latestProd.name}" هي ${availableStock} فقط`
+              : `Only ${availableStock} units of "${latestProd.name}" available in stock`
+          )
+          return
+        }
+      }
+    }
+
     setCartItems((prev) => {
       return prev
         .map((item) => {
@@ -303,6 +429,17 @@ export function POSTerminalView() {
     })
   }
 
+  // Update item note during sale
+  const handleUpdateItemNote = (productId: string, note: string) => {
+    setCartItems((prev) =>
+      prev.map((item) =>
+        item.product.id === productId
+          ? { ...item, note: note.trim() || undefined }
+          : item
+      )
+    )
+  }
+
   // Remove item
   const handleRemoveItem = (productId: string) => {
     setCartItems((prev) => prev.filter((i) => i.product.id !== productId))
@@ -311,29 +448,150 @@ export function POSTerminalView() {
   // Clear cart
   const handleClearCart = () => {
     setCartItems([])
+    setDiscountPercent(0)
+  }
+
+  // Hold current order
+  const handleHoldOrder = (customLabel?: string) => {
+    if (cartItems.length === 0) return
+    const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
+    const discountAmount = subtotal * (discountPercent / 100)
+    const taxable = Math.max(0, subtotal - discountAmount)
+    const total = taxable * 1.14
+
+    const orderNum = heldOrders.length + 1
+    const label =
+      customLabel ||
+      (isAr ? `طلب معلق #${orderNum}` : `Held Order #${orderNum}`)
+
+    const newHeld: HeldOrder = {
+      id: `hold-${Date.now()}`,
+      label,
+      createdAt: new Date().toISOString(),
+      cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
+      items: cartItems,
+      discountPercent,
+      total,
+    }
+
+    persistHeldOrders([newHeld, ...heldOrders])
+    setCartItems([])
+    setDiscountPercent(0)
+    playBeep('scan')
+    toast.success(
+      isAr ? `تم تعليق الفاتورة "${label}" بنجاح` : `Order "${label}" placed on hold`
+    )
+  }
+
+  // Resume a held order into active cart
+  const handleResumeHeldOrder = (order: HeldOrder) => {
+    let nextHeld = heldOrders.filter((o) => o.id !== order.id)
+
+    // If cashier currently has items in cart, automatically park them so zero work is lost
+    if (cartItems.length > 0) {
+      const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
+      const discountAmount = subtotal * (discountPercent / 100)
+      const total = Math.max(0, subtotal - discountAmount) * 1.14
+      const autoParked: HeldOrder = {
+        id: `hold-${Date.now()}`,
+        label: isAr ? `طلب معلق تلقائياً` : `Auto-Held Order`,
+        createdAt: new Date().toISOString(),
+        cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
+        items: cartItems,
+        discountPercent,
+        total,
+      }
+      nextHeld = [autoParked, ...nextHeld]
+    }
+
+    // Re-hydrate latest product stocks for resumed items
+    const hydratedItems = order.items.map((item) => {
+      if (item.product.id.startsWith('svc-')) return item
+      const fresh = storeProducts.find((p) => p.id === item.product.id)
+      return fresh ? { ...item, product: fresh } : item
+    })
+
+    persistHeldOrders(nextHeld)
+    setCartItems(hydratedItems)
+    setDiscountPercent(order.discountPercent || 0)
+    playBeep('scan')
+    toast.success(
+      isAr
+        ? `تم استرجاع "${order.label}" إلى السلة`
+        : `Resumed "${order.label}" into cart`
+    )
+  }
+
+  // Delete a held order
+  const handleDeleteHeldOrder = (orderId: string) => {
+    const target = heldOrders.find((o) => o.id === orderId)
+    persistHeldOrders(heldOrders.filter((o) => o.id !== orderId))
+    if (target) {
+      toast.info(isAr ? `تم حذف "${target.label}"` : `Deleted "${target.label}"`)
+    }
   }
 
   // Complete Sale & Create Invoice
   const handleCompleteSale = async (
     paymentMethod: PaymentMethod,
-    _amountPaid: number
+    _amountPaid: number,
+    referenceNumber?: string
   ): Promise<Invoice | null> => {
     if (!activeMerchant || !activeCashier) return null
 
-    const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-    const taxTotal = subtotal * 0.14
-    const grandTotal = subtotal + taxTotal
+    // Verify stock availability right before issuing invoice
+    for (const item of cartItems) {
+      if (item.product.id.startsWith('svc-')) continue
+      const latestProd = storeProducts.find((p) => p.id === item.product.id) || item.product
+      const available = Math.max(0, latestProd.stocks ?? 0)
+      if (available <= 0) {
+        playBeep('error')
+        toast.error(
+          isAr
+            ? `المنتج "${latestProd.name}" نفذ من المخزن (الكمية 0) ولا يمكن إتمام البيع`
+            : `"${latestProd.name}" is out of stock (0 available)`
+        )
+        return null
+      }
+      if (item.quantity > available) {
+        playBeep('error')
+        toast.error(
+          isAr
+            ? `الكمية المطلوبة من "${latestProd.name}" (${item.quantity}) أكبر من المتاح بالمخزن (${available})`
+            : `Requested qty of "${latestProd.name}" (${item.quantity}) exceeds stock (${available})`
+        )
+        return null
+      }
+    }
 
-    const invItems = cartItems.map((i) => ({
-      productId: i.product.id.startsWith('svc-') ? null : i.product.id,
-      productName: i.product.name,
-      name: i.product.name,
-      barcode: i.product.barcode || '',
-      quantity: i.quantity,
-      unitPrice: i.unitPrice,
-      total: i.total,
-      totalPrice: i.total,
-    }))
+    const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
+    const discountTotal = subtotal * (discountPercent / 100)
+    const taxable = Math.max(0, subtotal - discountTotal)
+    const taxTotal = taxable * 0.14
+    const grandTotal = taxable + taxTotal
+
+    const invItems = cartItems.map((i) => {
+      const displayName = i.note?.trim()
+        ? `${i.product.name} (${i.note.trim()})`
+        : i.product.name
+      return {
+        productId: i.product.id.startsWith('svc-') ? null : i.product.id,
+        productName: displayName,
+        name: displayName,
+        barcode: i.product.barcode || '',
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        total: i.total,
+        totalPrice: i.total,
+      }
+    })
+
+    const trimmedRef = referenceNumber?.trim()
+    const formattedNotes = trimmedRef
+      ? trimmedRef.startsWith('Split (')
+        ? trimmedRef
+        : `Ref: ${trimmedRef}`
+      : undefined
 
     try {
       const inv = await createInvoice({
@@ -343,13 +601,16 @@ export function POSTerminalView() {
         customerName: 'عميل نقدي (Walk-in)',
         items: invItems,
         subtotal,
+        discountTotal,
         taxTotal,
         grandTotal,
         status: 'PAID',
         paymentMethod,
+        notes: formattedNotes,
       })
 
       playBeep('success')
+      fetchFromBackend().catch(() => {})
       try {
         localStorage.setItem('pos_latest_invoice', JSON.stringify(inv))
         if (activeMerchant?.id && activeBranch?.id) {
@@ -418,6 +679,14 @@ export function POSTerminalView() {
           branch={activeBranch}
           branches={storeBranches}
           cashier={activeCashier}
+          catalogMode={catalogMode}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={() => searchSubmitRef.current?.()}
+          searchInputRef={searchInputRef}
+          heldOrdersCount={heldOrders.length}
+          onOpenHeldOrders={() => setIsHeldOrdersOpen(true)}
+          onOpenInvoiceSearch={() => setIsInvoiceSearchOpen(true)}
           onSelectBranch={(b) => setActiveBranch(b)}
           onOpenReturns={() => setIsReturnOpen(true)}
           onLockTerminal={() => {
@@ -442,17 +711,27 @@ export function POSTerminalView() {
           serviceCategories={storeServiceCategories}
           services={storeSellableServices}
           cartItems={cartItems}
+          catalogMode={catalogMode}
+          onCatalogModeChange={setCatalogMode}
+          search={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchInputRef={searchInputRef}
+          searchSubmitRef={searchSubmitRef}
           onAddToCart={handleAddToCart}
           onAddServiceToCart={handleAddServiceToCart}
           onBarcodeNotFound={handleBarcodeNotFound}
-          isScannerPaused={isCheckoutOpen || isReturnOpen}
+          isScannerPaused={isCheckoutOpen || isReturnOpen || isHeldOrdersOpen || isInvoiceSearchOpen}
         />
 
         <PosCart
           cartItems={cartItems}
+          discountPercent={discountPercent}
+          onDiscountChange={setDiscountPercent}
           onUpdateQuantity={handleUpdateQuantity}
+          onUpdateItemNote={handleUpdateItemNote}
           onRemoveItem={handleRemoveItem}
           onClearCart={handleClearCart}
+          onHoldOrder={handleHoldOrder}
           onOpenCheckout={() => setIsCheckoutOpen(true)}
         />
       </div>
@@ -465,10 +744,12 @@ export function POSTerminalView() {
         branch={activeBranch}
         cashier={activeCashier}
         cartItems={cartItems}
+        discountPercent={discountPercent}
         template={invoiceTemplate}
         onCompleteSale={handleCompleteSale}
         onNewOrder={() => {
           setCartItems([])
+          setDiscountPercent(0)
           try {
             localStorage.removeItem('pos_latest_invoice')
             if (activeMerchant?.id && activeBranch?.id) {
@@ -486,6 +767,25 @@ export function POSTerminalView() {
             bc.close()
           } catch {}
         }}
+      />
+
+      {/* ── Held Orders Modal (Recall / Delete) ── */}
+      <PosHeldOrdersModal
+        isOpen={isHeldOrdersOpen}
+        onClose={() => setIsHeldOrdersOpen(false)}
+        heldOrders={heldOrders}
+        onResumeOrder={handleResumeHeldOrder}
+        onDeleteOrder={handleDeleteHeldOrder}
+      />
+
+      {/* ── Invoice Lookup / Search & Reprint Modal ── */}
+      <PosInvoiceSearchModal
+        isOpen={isInvoiceSearchOpen}
+        onClose={() => setIsInvoiceSearchOpen(false)}
+        merchant={activeMerchant}
+        branch={activeBranch}
+        cashier={activeCashier}
+        template={invoiceTemplate}
       />
 
       {/* ── Full / Partial Invoice Return Modal ── */}

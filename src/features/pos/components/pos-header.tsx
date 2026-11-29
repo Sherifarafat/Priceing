@@ -9,6 +9,11 @@ import {
   Sun,
   Moon,
   RotateCcw,
+  Barcode,
+  Search,
+  X,
+  PauseCircle,
+  FileSearch,
 } from 'lucide-react'
 import { useDirection } from '@/context/direction-provider'
 import { useTheme } from '@/context/theme-provider'
@@ -20,6 +25,14 @@ interface PosHeaderProps {
   branch: Branch | null
   branches: Branch[]
   cashier: User
+  catalogMode?: 'PRODUCTS' | 'SERVICES'
+  searchQuery?: string
+  onSearchChange?: (val: string) => void
+  onSearchSubmit?: () => void
+  searchInputRef?: React.RefObject<HTMLInputElement | null>
+  heldOrdersCount?: number
+  onOpenHeldOrders?: () => void
+  onOpenInvoiceSearch?: () => void
   onSelectBranch: (branch: Branch) => void
   onOpenReturns?: () => void
   onLockTerminal: () => void
@@ -31,6 +44,14 @@ export function PosHeader({
   branch,
   branches,
   cashier,
+  catalogMode = 'PRODUCTS',
+  searchQuery = '',
+  onSearchChange,
+  onSearchSubmit,
+  searchInputRef,
+  heldOrdersCount = 0,
+  onOpenHeldOrders,
+  onOpenInvoiceSearch,
   onSelectBranch,
   onOpenReturns,
   onLockTerminal,
@@ -63,9 +84,9 @@ export function PosHeader({
   }
 
   return (
-    <header className='bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 rounded-[18px] p-3.5 sm:p-4 flex items-center justify-between gap-4 shadow-[0_4px_18px_rgba(16,32,16,0.024)] dark:shadow-none select-none transition-colors'>
+    <header className='bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 rounded-[18px] p-3.5 sm:p-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 sm:gap-4 shadow-[0_4px_18px_rgba(16,32,16,0.024)] dark:shadow-none select-none transition-colors'>
       {/* ── Start: Store Brand & Branch ── */}
-      <div className='flex items-center gap-3.5'>
+      <div className='flex items-center gap-3.5 shrink-0'>
         {merchant.logo ? (
           <img
             src={merchant.logo}
@@ -73,7 +94,7 @@ export function PosHeader({
             className='size-11 rounded-[14px] object-cover border border-[#e8ece8] dark:border-neutral-800 shadow-xs'
           />
         ) : (
-          <div className='size-11 rounded-[14px] bg-[#00d632] dark:bg-white text-[#061006] dark:text-black flex items-center justify-center font-black text-2xl shadow-xs'>
+          <div className='size-11 rounded-[14px] bg-[#101410] dark:bg-white text-white dark:text-black flex items-center justify-center font-black text-2xl shadow-xs'>
             {merchant.name ? merchant.name.charAt(0).toUpperCase() : 'G'}
           </div>
         )}
@@ -83,7 +104,7 @@ export function PosHeader({
             <span className='font-black text-xl tracking-tight text-[#101410] dark:text-neutral-100'>
               {merchant.name || '.GREEN'}
             </span>
-            <span className='text-[10px] text-[#368449] dark:text-neutral-200 bg-[#e8f9ec] dark:bg-neutral-800 px-2 py-0.5 rounded-full font-extrabold uppercase tracking-wider'>
+            <span className='text-[10px] text-[#59635a] dark:text-neutral-200 bg-[#f2f5f2] dark:bg-neutral-800 px-2 py-0.5 rounded-full font-extrabold uppercase tracking-wider'>
               POS
             </span>
           </div>
@@ -96,7 +117,7 @@ export function PosHeader({
         <div className='hidden sm:flex items-center ms-3 ps-3 border-s border-[#e8ece8] dark:border-neutral-800'>
           {branches.length > 1 ? (
             <div className='flex items-center gap-1.5 text-xs text-[#59635a] dark:text-neutral-300 bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-800 px-2.5 py-1.5 rounded-xl font-bold'>
-              <MapPin className='size-3.5 text-[#00d632] dark:text-neutral-400' />
+              <MapPin className='size-3.5 text-[#59635a] dark:text-neutral-400' />
               <select
                 value={branch?.id || ''}
                 onChange={(e) => {
@@ -118,18 +139,63 @@ export function PosHeader({
             </div>
           ) : (
             <p className='text-xs text-[#7a827b] dark:text-neutral-400 flex items-center gap-1 font-semibold'>
-              <MapPin className='size-3.5 text-[#00d632] dark:text-neutral-400' />
+              <MapPin className='size-3.5 text-[#59635a] dark:text-neutral-400' />
               <span>{branch?.name || (isAr ? 'الفرع الرئيسي' : 'Main Branch')}</span>
             </p>
           )}
         </div>
       </div>
 
+      {/* ── Center: Global POS Search & Barcode Scanner Input ── */}
+      {onSearchChange && (
+        <div className='order-3 lg:order-2 w-full lg:flex-1 flex items-center justify-center lg:px-3 min-w-0'>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              onSearchSubmit?.()
+            }}
+            className='relative w-full lg:max-w-[400px] xl:max-w-[460px]'
+          >
+            {catalogMode === 'PRODUCTS' ? (
+              <Barcode className='size-4 text-[#7a827b] dark:text-neutral-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none' />
+            ) : (
+              <Search className='size-4 text-[#7a827b] dark:text-neutral-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none' />
+            )}
+            <input
+              ref={searchInputRef}
+              type='text'
+              placeholder={
+                catalogMode === 'PRODUCTS'
+                  ? isAr
+                    ? 'بحث عن منتج أو مسح باركود...'
+                    : 'Search product or scan barcode...'
+                  : isAr
+                    ? 'ابحث عن خدمة...'
+                    : 'Search services...'
+              }
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className='w-full h-10 ps-10 pe-9 text-sm border border-[#e8ece8] dark:border-neutral-800 rounded-[12px] outline-none focus:border-[#101410] dark:focus:border-neutral-400 bg-[#f7f9f7] dark:bg-[#242628] text-[#101410] dark:text-neutral-100 transition-colors placeholder:text-[#929a92] dark:placeholder:text-neutral-500'
+            />
+            {searchQuery && (
+              <button
+                type='button'
+                onClick={() => onSearchChange('')}
+                className='absolute end-2.5 top-1/2 -translate-y-1/2 size-6 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#7a827b] dark:text-neutral-400 flex items-center justify-center cursor-pointer transition-colors'
+                title={isAr ? 'مسح البحث' : 'Clear search'}
+              >
+                <X className='size-3.5' />
+              </button>
+            )}
+          </form>
+        </div>
+      )}
+
       {/* ── End: User Avatar, Lock, Language Toggle, Dark Mode Toggle, Fullscreen, Exit ── */}
-      <div className='flex items-center gap-2 sm:gap-2.5 flex-row-reverse'>
-        {/* Cashier Circular Avatar */}
+      <div className='order-2 lg:order-3 flex items-center gap-2 sm:gap-2.5 flex-row-reverse shrink-0'>
+        {/* Cashier Circular Avatar (Neutral in Light Mode, signature green in Dark Mode) */}
         <div
-          className='size-9 sm:size-10 rounded-full bg-[#00d632] text-[#061006] font-black text-sm flex items-center justify-center shadow-xs select-none'
+          className='size-9 sm:size-10 rounded-full bg-[#101410] text-white dark:bg-[#00d632] dark:text-[#061006] font-black text-sm flex items-center justify-center shadow-xs select-none'
           title={isAr ? `كاشير: ${cashier.name}` : `Cashier: ${cashier.name}`}
         >
           {cashier.name ? cashier.name.charAt(0).toUpperCase() : 'C'}
@@ -154,7 +220,42 @@ export function PosHeader({
             title={isAr ? 'مرتجع فاتورة (كامل أو جزئي)' : 'Invoice Returns (Full / Partial)'}
           >
             <RotateCcw className='size-4' />
-            <span className='hidden sm:inline'>{isAr ? 'المرتجعات' : 'Returns'}</span>
+            <span className='hidden xl:inline'>{isAr ? 'المرتجعات' : 'Returns'}</span>
+          </button>
+        )}
+
+        {/* Invoice Lookup / Search Button */}
+        {onOpenInvoiceSearch && (
+          <button
+            type='button'
+            onClick={onOpenInvoiceSearch}
+            className='h-9 sm:h-10 px-3 rounded-full bg-[#f2f5f2] hover:bg-[#e4e9e4] dark:bg-[#282A2C] dark:hover:bg-[#323538] text-[#101410] dark:text-neutral-100 flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95 text-xs font-black'
+            title={isAr ? 'البحث عن فاتورة سابقة وإعادة الطباعة' : 'Search & Reprint Invoices'}
+          >
+            <FileSearch className='size-4' />
+            <span className='hidden xl:inline'>{isAr ? 'الفواتير' : 'Invoices'}</span>
+          </button>
+        )}
+
+        {/* Held Orders Button with Live Counter */}
+        {onOpenHeldOrders && (
+          <button
+            type='button'
+            onClick={onOpenHeldOrders}
+            className={`relative h-9 sm:h-10 px-3 rounded-full flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95 text-xs font-black ${
+              heldOrdersCount > 0
+                ? 'bg-[#101410] dark:bg-white text-white dark:text-black border border-[#101410] dark:border-white'
+                : 'bg-[#f2f5f2] hover:bg-[#e4e9e4] dark:bg-[#282A2C] dark:hover:bg-[#323538] text-[#101410] dark:text-neutral-100'
+            }`}
+            title={isAr ? 'الفواتير المعلقة (Hold Orders)' : 'Held Orders'}
+          >
+            <PauseCircle className='size-4' />
+            <span className='hidden xl:inline'>{isAr ? 'المعلقة' : 'Held'}</span>
+            {heldOrdersCount > 0 && (
+              <span className='min-w-[18px] h-[18px] px-1 rounded-full bg-white text-[#101410] dark:bg-black dark:text-white text-[10px] font-mono font-black flex items-center justify-center'>
+                {heldOrdersCount}
+              </span>
+            )}
           </button>
         )}
 

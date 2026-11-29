@@ -13,6 +13,11 @@ import {
   MessageCircle,
   Send,
   Loader2,
+  Hash,
+  Gift,
+  Split,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import {
   Dialog,
@@ -22,13 +27,14 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { CustomizedInvoiceView } from '@/features/invoices/components/customized-invoice-view'
 import { useDirection } from '@/context/direction-provider'
 import { api } from '@/lib/api-client'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
 import { preparePaymentVoice, speakPaymentSuccess } from '@/lib/voice-alert'
 import type { Merchant, Branch, User, Invoice, InvoiceTemplate } from '@/types/saas'
-import type { POSCartItem, PaymentMethod } from '../types'
+import type { POSCartItem, PaymentMethod, SinglePaymentMethod, SplitPaymentEntry } from '../types'
 import { toast } from 'sonner'
 
 interface PosCheckoutModalProps {
@@ -38,9 +44,14 @@ interface PosCheckoutModalProps {
   branch: Branch | null
   cashier: User
   cartItems: POSCartItem[]
+  discountPercent?: number
   vatRate?: number
   template?: InvoiceTemplate | null
-  onCompleteSale: (paymentMethod: PaymentMethod, amountPaid: number) => Promise<Invoice | null>
+  onCompleteSale: (
+    paymentMethod: PaymentMethod,
+    amountPaid: number,
+    referenceNumber?: string
+  ) => Promise<Invoice | null>
   onNewOrder: () => void
 }
 
@@ -54,6 +65,7 @@ export function PosCheckoutModal({
   branch,
   cashier,
   cartItems,
+  discountPercent = 0,
   vatRate = 0.14,
   template,
   onCompleteSale,
@@ -61,8 +73,12 @@ export function PosCheckoutModal({
 }: PosCheckoutModalProps) {
   const { dir } = useDirection()
   const isAr = dir === 'rtl'
-  const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>('CASH')
+  const [paymentMethod, setPaymentMethod] = React.useState<SinglePaymentMethod>('CASH')
+  const [isSplitMode, setIsSplitMode] = React.useState<boolean>(false)
+  const [splitEntries, setSplitEntries] = React.useState<SplitPaymentEntry[]>([])
   const [tenderedAmount, setTenderedAmount] = React.useState<string>('')
+  const [referenceNumber, setReferenceNumber] = React.useState<string>('')
+  const [isGiftReceipt, setIsGiftReceipt] = React.useState<boolean>(false)
   const [isProcessing, setIsProcessing] = React.useState<boolean>(false)
   const [completedInvoice, setCompletedInvoice] = React.useState<Invoice | null>(null)
   const [instapayStep, setInstapayStep] = React.useState<InstapayStep>('idle')
@@ -71,6 +87,9 @@ export function PosCheckoutModal({
   const [waStatus, setWaStatus] = React.useState<'disconnected' | 'connecting' | 'qr' | 'connected'>('disconnected')
   const [isSendingWa, setIsSendingWa] = React.useState(false)
   const [waSentTo, setWaSentTo] = React.useState<string | null>(null)
+
+  // Merchant feature flag for Instapay animated QR & voice flow
+  const isInstapayAnimationEnabled = merchant.features?.instapayAnimation !== false
 
   // Fetch WhatsApp status when modal opens
   React.useEffect(() => {
@@ -87,10 +106,12 @@ export function PosCheckoutModal({
     }
   }, [isOpen, merchant.id])
 
-  // Calculations
+  // Calculations (matches PosCart discount + VAT)
   const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-  const taxAmount = subtotal * vatRate
-  const grandTotal = subtotal + taxAmount
+  const discountAmount = subtotal * (discountPercent / 100)
+  const taxableAmount = Math.max(0, subtotal - discountAmount)
+  const taxAmount = taxableAmount * vatRate
+  const grandTotal = taxableAmount + taxAmount
 
   const instapayTimersRef = React.useRef<number[]>([])
 
@@ -103,11 +124,24 @@ export function PosCheckoutModal({
     return () => clearInstapayTimers()
   }, [clearInstapayTimers])
 
+  const buildDefaultSplits = React.useCallback((total: number): SplitPaymentEntry[] => {
+    const firstHalf = Math.round((total / 2) * 100) / 100
+    const secondHalf = Math.max(0, Math.round((total - firstHalf) * 100) / 100)
+    return [
+      { id: 'split-1', method: 'CASH', amount: firstHalf.toFixed(2), referenceNumber: '' },
+      { id: 'split-2', method: 'CARD', amount: secondHalf.toFixed(2), referenceNumber: '' },
+    ]
+  }, [])
+
   // Set default tendered to exact total when modal opens
   React.useEffect(() => {
     if (isOpen) {
       clearInstapayTimers()
       setTenderedAmount(grandTotal.toFixed(2))
+      setReferenceNumber('')
+      setIsSplitMode(false)
+      setSplitEntries(buildDefaultSplits(grandTotal))
+      setIsGiftReceipt(false)
       setCompletedInvoice(null)
       setIsProcessing(false)
       setInstapayStep('idle')
@@ -116,22 +150,103 @@ export function PosCheckoutModal({
     } else {
       clearInstapayTimers()
     }
-  }, [isOpen, grandTotal, clearInstapayTimers])
+  }, [isOpen, grandTotal, clearInstapayTimers, buildDefaultSplits])
 
   const numericTendered = parseFloat(tenderedAmount) || 0
   const changeDue = Math.max(0, numericTendered - grandTotal)
-  const isTenderSufficient = paymentMethod !== 'CASH' || numericTendered >= grandTotal
+
+  // Split payment totals
+  const splitPaidTotal = splitEntries.reduce((sum, entry) => {
+    const v = parseFloat(entry.amount)
+    return sum + (Number.isFinite(v) && v > 0 ? v : 0)
+  }, 0)
+  const splitRemaining = Math.max(0, Math.round((grandTotal - splitPaidTotal) * 100) / 100)
+  const splitChange = Math.max(0, Math.round((splitPaidTotal - grandTotal) * 100) / 100)
+  const areAllSplitRowsValid =
+    splitEntries.length >= 2 &&
+    splitEntries.every((e) => {
+      const v = parseFloat(e.amount)
+      return Number.isFinite(v) && v > 0
+    })
+
+  const isTenderSufficient = isSplitMode
+    ? areAllSplitRowsValid && splitPaidTotal >= grandTotal - 0.01
+    : paymentMethod !== 'CASH' || numericTendered >= grandTotal
 
   const handleQuickAddCash = (amount: number) => {
     const current = parseFloat(tenderedAmount) || 0
     setTenderedAmount((current + amount).toFixed(2))
   }
 
+  const handleAddSplitRow = () => {
+    const nextMethods: SinglePaymentMethod[] = ['CASH', 'CARD', 'QR', 'INSTAPAY']
+    const used = new Set(splitEntries.map((e) => e.method))
+    const picked = nextMethods.find((m) => !used.has(m)) || 'CARD'
+    setSplitEntries((prev) => [
+      ...prev,
+      {
+        id: `split-${Date.now()}`,
+        method: picked,
+        amount: splitRemaining > 0 ? splitRemaining.toFixed(2) : '',
+        referenceNumber: '',
+      },
+    ])
+  }
+
+  const handleUpdateSplitRow = (
+    id: string,
+    patch: Partial<Pick<SplitPaymentEntry, 'method' | 'amount' | 'referenceNumber'>>
+  ) => {
+    setSplitEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)))
+  }
+
+  const handleFillSplitRemaining = (id: string) => {
+    const otherPaid = splitEntries.reduce((sum, e) => {
+      if (e.id === id) return sum
+      const v = parseFloat(e.amount)
+      return sum + (Number.isFinite(v) && v > 0 ? v : 0)
+    }, 0)
+    const needed = Math.max(0, Math.round((grandTotal - otherPaid) * 100) / 100)
+    handleUpdateSplitRow(id, { amount: needed.toFixed(2) })
+  }
+
+  const handleRemoveSplitRow = (id: string) => {
+    if (splitEntries.length <= 2) return
+    setSplitEntries((prev) => prev.filter((e) => e.id !== id))
+  }
+
   const handleConfirmCheckout = async () => {
     if (!isTenderSufficient || isProcessing) return
 
-    // Instapay: show in-modal flow
-    if (paymentMethod === 'INSTAPAY') {
+    // Split payment flow
+    if (isSplitMode) {
+      const splitSummary = splitEntries
+        .map((e) => {
+          const amt = (parseFloat(e.amount) || 0).toFixed(2)
+          const refPart = e.referenceNumber?.trim() ? ` [${e.referenceNumber.trim()}]` : ''
+          return `${e.method}: E£ ${amt}${refPart}`
+        })
+        .join(' + ')
+
+      setIsProcessing(true)
+      try {
+        const inv = await onCompleteSale('SPLIT', splitPaidTotal, `Split (${splitSummary})`)
+        if (inv) {
+          setCompletedInvoice(inv)
+        }
+      } finally {
+        setIsProcessing(false)
+      }
+      return
+    }
+
+    const trimmedRef =
+      paymentMethod === 'CARD' || paymentMethod === 'QR' || paymentMethod === 'INSTAPAY'
+        ? referenceNumber.trim() || undefined
+        : undefined
+
+    // Instapay: show in-modal animated flow only when enabled for this merchant
+    if (paymentMethod === 'INSTAPAY' && isInstapayAnimationEnabled) {
       clearInstapayTimers()
       // Preload & unlock Arabic voice audio inside the user click gesture
       preparePaymentVoice('تم الدفع بنجاح', 'ar')
@@ -148,7 +263,7 @@ export function PosCheckoutModal({
 
           setIsProcessing(true)
           try {
-            const inv = await onCompleteSale('INSTAPAY', grandTotal)
+            const inv = await onCompleteSale('INSTAPAY', grandTotal, trimmedRef)
             if (inv) {
               setCompletedInvoice(inv)
             }
@@ -170,7 +285,8 @@ export function PosCheckoutModal({
 
     setIsProcessing(true)
     try {
-      const inv = await onCompleteSale(paymentMethod, numericTendered)
+      const paidAmount = paymentMethod === 'CASH' ? numericTendered : grandTotal
+      const inv = await onCompleteSale(paymentMethod, paidAmount, trimmedRef)
       if (inv) {
         setCompletedInvoice(inv)
       }
@@ -228,9 +344,13 @@ export function PosCheckoutModal({
     }
 
     const totalFormatted = Number(completedInvoice.grandTotal ?? grandTotal).toFixed(2)
-    const caption = isAr
-      ? `مرحباً بك في ${merchant.name} 🌿\nشكراً لتسوقك معنا!\n🧾 فاتورة رقم: ${completedInvoice.invoiceNumber}\n💰 الإجمالي: E£ ${totalFormatted}`
-      : `Thank you for shopping at ${merchant.name} 🌿\n🧾 Invoice #: ${completedInvoice.invoiceNumber}\n💰 Total: E£ ${totalFormatted}`
+    const caption = isGiftReceipt
+      ? isAr
+        ? `🎁 إيصال هدية من ${merchant.name} 🌿\n🧾 رقم الإيصال: ${completedInvoice.invoiceNumber}\n✨ الأسعار مخفية — صالح للاستبدال وفقاً لسياسة المتجر`
+        : `🎁 Gift Receipt from ${merchant.name} 🌿\n🧾 Receipt #: ${completedInvoice.invoiceNumber}\n✨ Prices hidden — valid for exchange per store policy`
+      : isAr
+        ? `مرحباً بك في ${merchant.name} 🌿\nشكراً لتسوقك معنا!\n🧾 فاتورة رقم: ${completedInvoice.invoiceNumber}\n💰 الإجمالي: E£ ${totalFormatted}`
+        : `Thank you for shopping at ${merchant.name} 🌿\n🧾 Invoice #: ${completedInvoice.invoiceNumber}\n💰 Total: E£ ${totalFormatted}`
 
     setIsSendingWa(true)
     try {
@@ -241,13 +361,14 @@ export function PosCheckoutModal({
         template,
         cashierName: cashier.name,
         lang: isAr ? 'ar' : 'en',
+        isGiftReceipt,
       })
 
       const res = await api.whatsapp.sendDocument({
         merchantId: merchant.id,
         phone,
         pdfBase64,
-        fileName: `${completedInvoice.invoiceNumber || 'invoice'}.pdf`,
+        fileName: `${completedInvoice.invoiceNumber || 'invoice'}${isGiftReceipt ? '-gift' : ''}.pdf`,
         caption,
       })
 
@@ -384,151 +505,401 @@ export function PosCheckoutModal({
             renderInstapayContent()
           ) : !completedInvoice ? (
             <>
-              <DialogHeader className='text-start'>
-                <DialogTitle className='text-lg font-black flex items-center justify-between text-[#101410] dark:text-white'>
-                  <span>{isAr ? 'إتمام عملية الدفع' : 'Complete Payment'}</span>
-                  <span className='font-mono text-xl text-[#101410] dark:text-white font-black' dir='ltr'>
-                    E£ {grandTotal.toFixed(2)}
-                  </span>
+              <DialogHeader className='text-start space-y-1.5'>
+                <DialogTitle className='text-base font-extrabold text-[#101410] dark:text-neutral-200'>
+                  {isAr ? 'إتمام عملية الدفع' : 'Complete Payment'}
                 </DialogTitle>
+                <div
+                  dir='ltr'
+                  className='font-mono text-3xl sm:text-[34px] leading-none font-black tracking-tight text-[#101410] dark:text-white w-fit'
+                >
+                  E£ {grandTotal.toFixed(2)}
+                </div>
               </DialogHeader>
 
-              <div className='space-y-5 my-4 text-xs'>
-                {/* Payment Methods */}
-                <div>
-                  <label className='text-[#7a827b] dark:text-neutral-400 block mb-2 font-bold uppercase tracking-wider text-[11px]'>
-                    {isAr ? 'طريقة الدفع:' : 'Payment Method:'}
-                  </label>
-                  <div className='grid grid-cols-4 gap-2.5'>
-                    <button
-                      type='button'
-                      onClick={() => setPaymentMethod('CASH')}
-                      className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                        paymentMethod === 'CASH'
-                          ? 'border-2 border-[#00d632] dark:border-white bg-[#f2fff4] dark:bg-white/10 text-[#16782a] dark:text-white font-extrabold shadow-xs'
-                          : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#00d632]/50 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <Banknote className='size-5' />
-                      <span>{isAr ? 'نقداً' : 'Cash'}</span>
-                    </button>
-
-                    <button
-                      type='button'
-                      onClick={() => setPaymentMethod('CARD')}
-                      className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                        paymentMethod === 'CARD'
-                          ? 'border-2 border-[#00d632] dark:border-white bg-[#f2fff4] dark:bg-white/10 text-[#16782a] dark:text-white font-extrabold shadow-xs'
-                          : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#00d632]/50 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <CreditCard className='size-5' />
-                      <span>{isAr ? 'بطاقة' : 'Card'}</span>
-                    </button>
-
-                    <button
-                      type='button'
-                      onClick={() => setPaymentMethod('QR')}
-                      className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                        paymentMethod === 'QR'
-                          ? 'border-2 border-[#00d632] dark:border-white bg-[#f2fff4] dark:bg-white/10 text-[#16782a] dark:text-white font-extrabold shadow-xs'
-                          : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#00d632]/50 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <QrCode className='size-5' />
-                      <span>QR</span>
-                    </button>
-
-                    <button
-                      type='button'
-                      onClick={() => setPaymentMethod('INSTAPAY')}
-                      className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                        paymentMethod === 'INSTAPAY'
-                          ? 'border-2 border-[#00d632] dark:border-white bg-[#00d632] dark:bg-white text-[#061006] dark:text-black font-black shadow-xs'
-                          : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#00d632]/50 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <Zap className='size-5' />
-                      <span>Instapay</span>
-                    </button>
-                  </div>
+              <div className='space-y-4 my-4 text-xs'>
+                {/* Single Payment vs Split Payment Mode Switch */}
+                <div className='grid grid-cols-2 gap-1.5 p-1 rounded-[12px] bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-800'>
+                  <button
+                    type='button'
+                    onClick={() => setIsSplitMode(false)}
+                    className={`h-8 rounded-[9px] text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      !isSplitMode
+                        ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
+                        : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
+                    }`}
+                  >
+                    <CreditCard className='size-3.5' />
+                    <span>{isAr ? 'طريقة دفع واحدة' : 'Single Payment'}</span>
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      setIsSplitMode(true)
+                      if (splitEntries.length < 2) {
+                        setSplitEntries(buildDefaultSplits(grandTotal))
+                      }
+                    }}
+                    className={`h-8 rounded-[9px] text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      isSplitMode
+                        ? 'bg-[#101410] text-white dark:bg-white dark:text-black shadow-xs'
+                        : 'text-[#59635a] dark:text-neutral-300 hover:text-[#101410] dark:hover:text-white'
+                    }`}
+                  >
+                    <Split className='size-3.5' />
+                    <span>{isAr ? 'تقسيم الفاتورة' : 'Split Payment'}</span>
+                  </button>
                 </div>
 
-                {/* Cash Tender Calculation */}
-                {paymentMethod === 'CASH' && (
-                  <div className='space-y-3 bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 p-4 rounded-[14px]'>
-                    <div className='flex items-center justify-between'>
-                      <label className='font-bold text-[#101410] dark:text-neutral-100'>
-                        {isAr ? 'المبلغ المستلم من العميل:' : 'Amount Received:'}
-                      </label>
+                {isSplitMode ? (
+                  /* ── Split Payment Builder ── */
+                  <div className='space-y-2.5 bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 p-3.5 rounded-[14px]'>
+                    <div className='flex items-center justify-between gap-2'>
+                      <span className='font-extrabold text-[#101410] dark:text-white text-xs'>
+                        {isAr ? 'توزيع المبلغ على طرق الدفع:' : 'Split across payment methods:'}
+                      </span>
                       <button
                         type='button'
-                        onClick={() => setTenderedAmount(grandTotal.toFixed(2))}
-                        className='h-6 text-[11px] text-[#16782a] dark:text-neutral-200 hover:bg-[#e8f9ec] dark:hover:bg-neutral-800 px-2 rounded-md font-extrabold cursor-pointer transition-colors'
+                        onClick={handleAddSplitRow}
+                        className='h-7 px-2.5 rounded-lg bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-700 hover:border-[#101410] dark:hover:border-neutral-500 text-[11px] font-bold text-[#101410] dark:text-neutral-100 flex items-center gap-1 cursor-pointer transition-colors'
                       >
-                        {isAr ? 'المبلغ بالضبط' : 'Exact Amount'}
+                        <Plus className='size-3' />
+                        <span>{isAr ? 'إضافة طريقة' : 'Add method'}</span>
                       </button>
                     </div>
 
-                    <div className='relative'>
-                      <span className='absolute start-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[#7a827b] dark:text-neutral-400 font-bold'>
-                        E£
-                      </span>
-                      <Input
-                        type='number'
-                        step='any'
-                        value={tenderedAmount}
-                        onChange={(e) => setTenderedAmount(e.target.value)}
-                        className='ps-10 h-12 text-lg font-mono font-black rounded-[10px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-white focus-visible:border-[#00d632] dark:focus-visible:border-neutral-400 shadow-2xs'
-                      />
-                    </div>
-
-                    {/* Fast Add Cash Buttons */}
-                    <div className='flex items-center gap-2'>
-                      {[50, 100, 200, 500].map((val) => (
-                        <button
-                          key={val}
-                          type='button'
-                          onClick={() => handleQuickAddCash(val)}
-                          className='flex-1 py-1.5 rounded-[8px] bg-white dark:bg-[#1E1F20] hover:bg-[#f0f3f0] dark:hover:bg-[#282A2C] active:scale-95 text-xs font-mono font-bold text-[#101410] dark:text-neutral-100 border border-[#e8ece8] dark:border-neutral-800 transition-all cursor-pointer'
+                    <div className='space-y-2'>
+                      {splitEntries.map((entry, idx) => (
+                        <div
+                          key={entry.id}
+                          className='p-2.5 rounded-[11px] bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 space-y-2'
                         >
-                          +{val}
-                        </button>
+                          <div className='flex items-center gap-2'>
+                            <select
+                              value={entry.method}
+                              onChange={(e) =>
+                                handleUpdateSplitRow(entry.id, {
+                                  method: e.target.value as SinglePaymentMethod,
+                                })
+                              }
+                              className='h-9 rounded-lg border border-[#e8ece8] dark:border-neutral-700 bg-[#f7f9f7] dark:bg-[#242628] px-2.5 text-xs font-extrabold text-[#101410] dark:text-white cursor-pointer shrink-0'
+                            >
+                              <option value='CASH'>{isAr ? 'نقداً (Cash)' : 'Cash'}</option>
+                              <option value='CARD'>{isAr ? 'بطاقة (Card)' : 'Card'}</option>
+                              <option value='QR'>QR</option>
+                              <option value='INSTAPAY'>Instapay</option>
+                            </select>
+
+                            <div className='relative flex-1'>
+                              <span className='absolute start-2.5 top-1/2 -translate-y-1/2 font-mono text-[11px] text-[#7a827b] dark:text-neutral-400 font-bold'>
+                                E£
+                              </span>
+                              <Input
+                                type='number'
+                                step='any'
+                                min='0'
+                                dir='ltr'
+                                value={entry.amount}
+                                onChange={(e) =>
+                                  handleUpdateSplitRow(entry.id, { amount: e.target.value })
+                                }
+                                placeholder='0.00'
+                                className='ps-8 h-9 text-sm font-mono font-black rounded-lg bg-white dark:bg-[#242628] border-[#e8ece8] dark:border-neutral-700 text-[#101410] dark:text-white'
+                              />
+                            </div>
+
+                            <button
+                              type='button'
+                              onClick={() => handleFillSplitRemaining(entry.id)}
+                              className='h-9 px-2 rounded-lg bg-[#f2f5f2] dark:bg-[#282A2C] hover:bg-[#e8ece8] dark:hover:bg-[#323538] text-[10px] font-extrabold text-[#101410] dark:text-neutral-200 cursor-pointer shrink-0 transition-colors'
+                              title={isAr ? 'تعبئة المتبقي في هذا الصف' : 'Fill remaining amount'}
+                            >
+                              {isAr ? 'المتبقي' : 'Fill'}
+                            </button>
+
+                            {splitEntries.length > 2 && (
+                              <button
+                                type='button'
+                                onClick={() => handleRemoveSplitRow(entry.id)}
+                                className='size-9 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[#7a827b] hover:text-rose-600 dark:text-neutral-400 flex items-center justify-center cursor-pointer shrink-0'
+                                title={isAr ? `حذف دفعة ${idx + 1}` : `Remove split ${idx + 1}`}
+                              >
+                                <Trash2 className='size-3.5' />
+                              </button>
+                            )}
+                          </div>
+
+                          {entry.method !== 'CASH' && (
+                            <div className='relative'>
+                              <Hash className='size-3.5 text-[#7a827b] dark:text-neutral-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none' />
+                              <Input
+                                type='text'
+                                dir='ltr'
+                                value={entry.referenceNumber || ''}
+                                onChange={(e) =>
+                                  handleUpdateSplitRow(entry.id, {
+                                    referenceNumber: e.target.value,
+                                  })
+                                }
+                                placeholder={
+                                  isAr
+                                    ? 'رقم المرجع (اختياري)...'
+                                    : 'Reference # (optional)...'
+                                }
+                                className='ps-8 h-8 text-[11px] font-mono rounded-lg bg-[#fafbfa] dark:bg-[#242628] border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-white'
+                              />
+                            </div>
+                          )}
+                        </div>
                       ))}
                     </div>
 
-                    {/* Change Due Display */}
-                    <div className='pt-2 border-t border-[#e8ece8] dark:border-neutral-800 flex items-center justify-between'>
-                      <span className='text-[#7a827b] dark:text-neutral-400'>
-                        {isAr ? 'المتبقي للعميل (الباقي):' : 'Change Due:'}
-                      </span>
-                      <span
-                        dir='ltr'
-                        className={`text-lg font-mono font-black ${
-                          changeDue > 0 ? 'text-[#16782a] dark:text-white' : 'text-[#7a827b] dark:text-neutral-400'
-                        }`}
-                      >
-                        E£ {changeDue.toFixed(2)}
-                      </span>
+                    {/* Split Paid vs Remaining Summary */}
+                    <div className='pt-2 border-t border-[#e8ece8] dark:border-neutral-800 flex items-center justify-between text-xs'>
+                      <div className='flex items-center gap-1.5'>
+                        <span className='text-[#7a827b] dark:text-neutral-400'>
+                          {isAr ? 'إجمالي المدفوع:' : 'Total Paid:'}
+                        </span>
+                        <span dir='ltr' className='font-mono font-black text-[#101410] dark:text-white'>
+                          E£ {splitPaidTotal.toFixed(2)}
+                        </span>
+                      </div>
+
+                      {splitRemaining > 0.01 ? (
+                        <span
+                          dir='ltr'
+                          className='font-mono font-black text-rose-600 dark:text-rose-400'
+                        >
+                          {isAr ? 'متبقي: ' : 'Left: '}E£ {splitRemaining.toFixed(2)}
+                        </span>
+                      ) : splitChange > 0.01 ? (
+                        <span
+                          dir='ltr'
+                          className='font-mono font-black text-[#101410] dark:text-white'
+                        >
+                          {isAr ? 'باقي للعميل: ' : 'Change: '}E£ {splitChange.toFixed(2)}
+                        </span>
+                      ) : (
+                        <span className='font-extrabold text-[#101410] dark:text-white'>
+                          {isAr ? 'مكتمل ✓' : 'Balanced ✓'}
+                        </span>
+                      )}
                     </div>
                   </div>
+                ) : (
+                  <>
+                    {/* Payment Methods */}
+                    <div>
+                      <label className='text-[#7a827b] dark:text-neutral-400 block mb-2 font-bold uppercase tracking-wider text-[11px]'>
+                        {isAr ? 'طريقة الدفع:' : 'Payment Method:'}
+                      </label>
+                      <div className='grid grid-cols-4 gap-2.5'>
+                        <button
+                          type='button'
+                          onClick={() => setPaymentMethod('CASH')}
+                          className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
+                            paymentMethod === 'CASH'
+                              ? 'border-2 border-[#101410] dark:border-white bg-[#f2f5f2] dark:bg-white/10 text-[#101410] dark:text-white font-extrabold shadow-xs'
+                              : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#101410]/40 dark:hover:border-neutral-600'
+                          }`}
+                        >
+                          <Banknote className='size-5' />
+                          <span>{isAr ? 'نقداً' : 'Cash'}</span>
+                        </button>
+
+                        <button
+                          type='button'
+                          onClick={() => setPaymentMethod('CARD')}
+                          className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
+                            paymentMethod === 'CARD'
+                              ? 'border-2 border-[#101410] dark:border-white bg-[#f2f5f2] dark:bg-white/10 text-[#101410] dark:text-white font-extrabold shadow-xs'
+                              : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#101410]/40 dark:hover:border-neutral-600'
+                          }`}
+                        >
+                          <CreditCard className='size-5' />
+                          <span>{isAr ? 'بطاقة' : 'Card'}</span>
+                        </button>
+
+                        <button
+                          type='button'
+                          onClick={() => setPaymentMethod('QR')}
+                          className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
+                            paymentMethod === 'QR'
+                              ? 'border-2 border-[#101410] dark:border-white bg-[#f2f5f2] dark:bg-white/10 text-[#101410] dark:text-white font-extrabold shadow-xs'
+                              : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#101410]/40 dark:hover:border-neutral-600'
+                          }`}
+                        >
+                          <QrCode className='size-5' />
+                          <span>QR</span>
+                        </button>
+
+                        <button
+                          type='button'
+                          onClick={() => setPaymentMethod('INSTAPAY')}
+                          className={`p-3 rounded-[10px] border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
+                            paymentMethod === 'INSTAPAY'
+                              ? 'border-2 border-[#101410] dark:border-white bg-[#101410] dark:bg-white text-white dark:text-black font-black shadow-xs'
+                              : 'border border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#242628] text-[#606a61] dark:text-neutral-300 hover:border-[#101410]/40 dark:hover:border-neutral-600'
+                          }`}
+                        >
+                          <Zap className='size-5' />
+                          <span>Instapay</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Cash Tender Calculation */}
+                    {paymentMethod === 'CASH' && (
+                      <div className='space-y-3 bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 p-4 rounded-[14px]'>
+                        <div className='flex items-center justify-between'>
+                          <label className='font-bold text-[#101410] dark:text-neutral-100'>
+                            {isAr ? 'المبلغ المستلم من العميل:' : 'Amount Received:'}
+                          </label>
+                          <button
+                            type='button'
+                            onClick={() => setTenderedAmount(grandTotal.toFixed(2))}
+                            className='h-6 text-[11px] text-[#101410] dark:text-neutral-200 hover:bg-[#e8ece8] dark:hover:bg-neutral-800 px-2 rounded-md font-extrabold cursor-pointer transition-colors'
+                          >
+                            {isAr ? 'المبلغ بالضبط' : 'Exact Amount'}
+                          </button>
+                        </div>
+
+                        <div className='relative'>
+                          <span className='absolute start-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[#7a827b] dark:text-neutral-400 font-bold'>
+                            E£
+                          </span>
+                          <Input
+                            type='number'
+                            step='any'
+                            value={tenderedAmount}
+                            onChange={(e) => setTenderedAmount(e.target.value)}
+                            className='ps-10 h-12 text-lg font-mono font-black rounded-[10px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-white focus-visible:border-[#101410] dark:focus-visible:border-neutral-400 shadow-2xs'
+                          />
+                        </div>
+
+                        {/* Fast Add Cash Buttons */}
+                        <div className='flex items-center gap-2'>
+                          {[50, 100, 200, 500].map((val) => (
+                            <button
+                              key={val}
+                              type='button'
+                              onClick={() => handleQuickAddCash(val)}
+                              className='flex-1 py-1.5 rounded-[8px] bg-white dark:bg-[#1E1F20] hover:bg-[#f0f3f0] dark:hover:bg-[#282A2C] active:scale-95 text-xs font-mono font-bold text-[#101410] dark:text-neutral-100 border border-[#e8ece8] dark:border-neutral-800 transition-all cursor-pointer'
+                            >
+                              +{val}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Change Due Display */}
+                        <div className='pt-2 border-t border-[#e8ece8] dark:border-neutral-800 flex items-center justify-between'>
+                          <span className='text-[#7a827b] dark:text-neutral-400'>
+                            {isAr ? 'المتبقي للعميل (الباقي):' : 'Change Due:'}
+                          </span>
+                          <span
+                            dir='ltr'
+                            className={`text-lg font-mono font-black ${
+                              changeDue > 0 ? 'text-[#101410] dark:text-white' : 'text-[#7a827b] dark:text-neutral-400'
+                            }`}
+                          >
+                            E£ {changeDue.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Transaction Reference Number for Card / QR / Instapay */}
+                    {(paymentMethod === 'CARD' || paymentMethod === 'QR' || paymentMethod === 'INSTAPAY') && (
+                      <div className='space-y-2 bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 p-4 rounded-[14px]'>
+                        <label
+                          htmlFor='pos-payment-reference'
+                          className='font-bold text-[#101410] dark:text-neutral-100 flex items-center justify-between gap-2'
+                        >
+                          <span>
+                            {isAr ? 'رقم مرجع العملية (Reference Number):' : 'Transaction Reference Number:'}
+                          </span>
+                          <span className='text-[10px] font-semibold text-[#7a827b] dark:text-neutral-400'>
+                            {paymentMethod === 'CARD'
+                              ? isAr ? 'بطاقة' : 'Card'
+                              : paymentMethod === 'QR'
+                                ? 'QR'
+                                : 'Instapay'}
+                          </span>
+                        </label>
+                        <div className='relative'>
+                          <Hash className='size-4 text-[#7a827b] dark:text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none' />
+                          <Input
+                            id='pos-payment-reference'
+                            type='text'
+                            dir='ltr'
+                            value={referenceNumber}
+                            onChange={(e) => setReferenceNumber(e.target.value)}
+                            placeholder={
+                              isAr
+                                ? 'مثال: REF-948201 أو رقم الإيصال'
+                                : 'e.g. REF-948201 / Receipt #...'
+                            }
+                            className='ps-9 h-11 text-sm font-mono font-bold rounded-[10px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-white focus-visible:border-[#101410] dark:focus-visible:border-neutral-400 shadow-2xs'
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Instapay animated flow info panel (only when merchant feature flag is enabled) */}
+                    {paymentMethod === 'INSTAPAY' && isInstapayAnimationEnabled && (
+                      <div className='bg-[#f2f5f2] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-700 rounded-[14px] p-4 text-center space-y-2'>
+                        <Zap className='size-8 text-[#101410] dark:text-white mx-auto' />
+                        <p className='text-[#101410] dark:text-white font-black text-sm'>
+                          {isAr ? 'الدفع عبر Instapay' : 'Pay via Instapay'}
+                        </p>
+                        <p className='text-[#59635a] dark:text-neutral-300 text-[11px]'>
+                          {isAr ? 'سيظهر QR Code للعميل لإتمام الدفع البالغ ' : 'A QR code will appear for the customer to pay '}
+                          <span className='text-[#101410] dark:text-white font-mono font-black' dir='ltr'>
+                            E£ {grandTotal.toFixed(2)}
+                          </span>
+                        </p>
+                      </div>
+                    )}
+                  </>
                 )}
 
-                {/* Instapay info panel */}
-                {paymentMethod === 'INSTAPAY' && (
-                  <div className='bg-[#e8f9ec] dark:bg-[#242628] border border-[#00d632]/40 dark:border-neutral-700 rounded-[14px] p-4 text-center space-y-2'>
-                    <Zap className='size-8 text-[#00d632] dark:text-white mx-auto' />
-                    <p className='text-[#101410] dark:text-white font-black text-sm'>
-                      {isAr ? 'الدفع عبر Instapay' : 'Pay via Instapay'}
-                    </p>
-                    <p className='text-[#59635a] dark:text-neutral-300 text-[11px]'>
-                      {isAr ? 'سيظهر QR Code للعميل لإتمام الدفع البالغ ' : 'A QR code will appear for the customer to pay '}
-                      <span className='text-[#16782a] dark:text-white font-mono font-black' dir='ltr'>
-                        E£ {grandTotal.toFixed(2)}
-                      </span>
-                    </p>
+                {/* Gift Receipt Toggle Option */}
+                <label
+                  htmlFor='pos-gift-receipt-toggle'
+                  className={`flex items-center justify-between gap-3 p-3.5 rounded-[14px] border cursor-pointer transition-all ${
+                    isGiftReceipt
+                      ? 'border-[#101410] dark:border-white bg-[#f2f5f2] dark:bg-white/10'
+                      : 'border-[#e8ece8] dark:border-neutral-800 bg-[#fafbfa] dark:bg-[#242628] hover:border-[#101410]/40 dark:hover:border-neutral-700'
+                  }`}
+                >
+                  <div className='flex items-center gap-2.5 min-w-0'>
+                    <div
+                      className={`size-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                        isGiftReceipt
+                          ? 'bg-[#101410] text-white dark:bg-white dark:text-black'
+                          : 'bg-white dark:bg-[#1E1F20] text-[#59635a] dark:text-neutral-300 border border-[#e8ece8] dark:border-neutral-800'
+                      }`}
+                    >
+                      <Gift className='size-4' />
+                    </div>
+                    <div className='min-w-0'>
+                      <p className='text-xs font-extrabold text-[#101410] dark:text-white leading-tight'>
+                        {isAr ? 'إيصال هدية (Gift Receipt)' : 'Gift Receipt'}
+                      </p>
+                      <p className='text-[11px] text-[#7a827b] dark:text-neutral-400 mt-0.5 leading-snug'>
+                        {isAr
+                          ? 'إخفاء الأسعار والإجمالي من الإيصال المطبوع وملف الواتساب'
+                          : 'Hide prices & totals on printed and WhatsApp receipt'}
+                      </p>
+                    </div>
                   </div>
-                )}
+                  <Switch
+                    id='pos-gift-receipt-toggle'
+                    checked={isGiftReceipt}
+                    onCheckedChange={setIsGiftReceipt}
+                    className='shrink-0'
+                  />
+                </label>
 
                 {/* Order Quick Summary */}
                 <div className='p-3.5 rounded-[12px] bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 space-y-1.5 text-xs text-[#7a827b] dark:text-neutral-400'>
@@ -563,7 +934,7 @@ export function PosCheckoutModal({
                   type='button'
                   disabled={!isTenderSufficient || isProcessing}
                   onClick={handleConfirmCheckout}
-                  className='flex-[2] h-12 rounded-[11px] bg-[#00d632] dark:bg-white hover:brightness-95 dark:hover:bg-neutral-200 text-[#061006] dark:text-black font-black text-sm shadow-sm disabled:opacity-40 cursor-pointer transition-all'
+                  className='flex-[2] h-12 rounded-[11px] bg-[#101410] dark:bg-white hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-black font-black text-sm shadow-sm disabled:opacity-40 cursor-pointer transition-all'
                 >
                   {isProcessing
                     ? isAr
@@ -589,17 +960,18 @@ export function PosCheckoutModal({
                   merchant={merchant}
                   branch={branch}
                   cashierName={cashier.name}
+                  isGiftReceipt={isGiftReceipt}
                   className='shadow-md overflow-hidden !max-w-[350px]'
                 />
               </div>
 
-              {/* ── Side Panel: Success Header + WhatsApp PDF + Live Link + Actions ── */}
+              {/* ── Side Panel: Success Header + Gift Toggle + WhatsApp PDF + Live Link + Actions ── */}
               <div className='flex flex-col justify-between gap-3 min-w-0 md:overflow-y-auto'>
                 <div className='space-y-3 min-w-0'>
                   {/* Compact Success Header */}
                   <div className='flex items-center gap-3 p-3.5 rounded-[16px] bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800'>
-                    <div className='size-10 rounded-full bg-[#e9faed] dark:bg-neutral-800 text-[#18a23a] dark:text-white flex items-center justify-center shrink-0'>
-                      <CheckCircle2 className='size-5 text-[#00d632] dark:text-white' />
+                    <div className='size-10 rounded-full bg-[#f2f5f2] dark:bg-neutral-800 text-[#101410] dark:text-white flex items-center justify-center shrink-0'>
+                      <CheckCircle2 className='size-5 text-[#101410] dark:text-white' />
                     </div>
                     <div className='min-w-0 flex-1'>
                       <h3 className='text-sm font-black text-[#101410] dark:text-white leading-tight'>
@@ -615,24 +987,52 @@ export function PosCheckoutModal({
                     <div className='text-end shrink-0'>
                       <span
                         dir='ltr'
-                        className='inline-block font-mono font-black text-xs px-2 py-1 rounded-lg bg-[#e8f9ec] dark:bg-neutral-800 text-[#16782a] dark:text-white'
+                        className='inline-block font-mono font-black text-xs px-2 py-1 rounded-lg bg-[#f2f5f2] dark:bg-neutral-800 text-[#101410] dark:text-white'
                       >
                         E£ {Number(completedInvoice.grandTotal ?? grandTotal).toFixed(2)}
                       </span>
                     </div>
                   </div>
 
+                  {/* Quick Gift Receipt Mode Switch (so cashier can print normal + gift copy seamlessly) */}
+                  <label
+                    htmlFor='pos-receipt-gift-switch'
+                    className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[14px] border cursor-pointer transition-all ${
+                      isGiftReceipt
+                        ? 'border-[#101410] dark:border-white bg-[#f2f5f2] dark:bg-white/10'
+                        : 'border-[#e8ece8] dark:border-neutral-800 bg-[#fafbfa] dark:bg-[#242628]'
+                    }`}
+                  >
+                    <div className='flex items-center gap-2 min-w-0'>
+                      <Gift className='size-4 text-[#101410] dark:text-white shrink-0' />
+                      <div className='min-w-0'>
+                        <span className='text-xs font-extrabold text-[#101410] dark:text-white block leading-tight'>
+                          {isAr ? 'إيصال هدية (بدون أسعار)' : 'Gift Receipt (Hide Prices)'}
+                        </span>
+                      </div>
+                    </div>
+                    <Switch
+                      id='pos-receipt-gift-switch'
+                      checked={isGiftReceipt}
+                      onCheckedChange={(checked) => {
+                        setIsGiftReceipt(checked)
+                        if (waSentTo) setWaSentTo(null)
+                      }}
+                      className='shrink-0'
+                    />
+                  </label>
+
                   {/* ── Direct Send Receipt PDF via WhatsApp Box ── */}
                   <div className='bg-[#fafbfa] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-800 rounded-[16px] p-3.5 space-y-2.5 text-xs w-full min-w-0'>
                     <div className='flex items-center justify-between gap-2'>
                       <span className='font-bold text-[#101410] dark:text-neutral-100 flex items-center gap-1.5 min-w-0'>
-                        <MessageCircle className='size-4 text-[#25D366] dark:text-neutral-200 shrink-0' />
+                        <MessageCircle className='size-4 text-[#101410] dark:text-neutral-200 shrink-0' />
                         <span className='truncate'>
                           {isAr ? 'إرسال الفاتورة PDF واتساب' : 'Send PDF via WhatsApp'}
                         </span>
                       </span>
                       {waStatus === 'connected' ? (
-                        <span className='text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#e8f9ec] dark:bg-neutral-800 text-[#16782a] dark:text-neutral-200 shrink-0'>
+                        <span className='text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f2f5f2] dark:bg-neutral-800 text-[#101410] dark:text-neutral-200 shrink-0'>
                           {isAr ? 'متصل ✓' : 'Connected ✓'}
                         </span>
                       ) : (
@@ -690,7 +1090,7 @@ export function PosCheckoutModal({
                     </div>
 
                     {waSentTo && (
-                      <p className='text-[11px] font-bold text-[#16782a] dark:text-neutral-200 leading-snug'>
+                      <p className='text-[11px] font-bold text-[#101410] dark:text-neutral-200 leading-snug'>
                         {isAr
                           ? `✓ تم إرسال الفاتورة PDF إلى +${waSentTo}`
                           : `✓ Invoice PDF sent to +${waSentTo}`}
@@ -704,7 +1104,7 @@ export function PosCheckoutModal({
                       <span className='font-bold text-[#101410] dark:text-neutral-100 truncate text-[11px]'>
                         {isAr ? 'شاشة الفاتورة المباشرة' : 'Live Receipt Screen'}
                       </span>
-                      <span className='text-[10px] text-[#368449] dark:text-neutral-200 bg-[#e8f9ec] dark:bg-neutral-800 px-2 py-0.5 rounded-full font-bold shrink-0'>
+                      <span className='text-[10px] text-[#59635a] dark:text-neutral-200 bg-[#f2f5f2] dark:bg-neutral-800 px-2 py-0.5 rounded-full font-bold shrink-0'>
                         {isAr ? 'تتحدث تلقائياً' : 'Live'}
                       </span>
                     </div>
@@ -729,7 +1129,7 @@ export function PosCheckoutModal({
                         title={isAr ? 'نسخ الرابط' : 'Copy Link'}
                       >
                         {copiedLink ? (
-                          <Check className='size-3.5 text-[#16782a] dark:text-white' />
+                          <Check className='size-3.5 text-[#101410] dark:text-white' />
                         ) : (
                           <Copy className='size-3.5' />
                         )}
@@ -739,7 +1139,7 @@ export function PosCheckoutModal({
                         href={fixedReceiptUrl}
                         target='_blank'
                         rel='noreferrer'
-                        className='p-1.5 rounded-lg bg-[#00d632] dark:bg-white hover:brightness-95 dark:hover:bg-neutral-200 text-[#061006] dark:text-black cursor-pointer transition-all shrink-0'
+                        className='p-1.5 rounded-lg bg-[#101410] dark:bg-white hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-black cursor-pointer transition-all shrink-0'
                         title={isAr ? 'فتح الرابط في نافذة جديدة' : 'Open in new tab'}
                       >
                         <ExternalLink className='size-3.5' />
@@ -766,7 +1166,7 @@ export function PosCheckoutModal({
                       onNewOrder()
                       onClose()
                     }}
-                    className='h-11 rounded-xl bg-[#00d632] dark:bg-white hover:brightness-95 dark:hover:bg-neutral-200 text-[#061006] dark:text-black font-black text-xs shadow-sm gap-1.5 border-none cursor-pointer min-w-0'
+                    className='h-11 rounded-xl bg-[#101410] dark:bg-white hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-black font-black text-xs shadow-sm gap-1.5 border-none cursor-pointer min-w-0'
                   >
                     <RotateCcw className='size-4 shrink-0' />
                     <span className='truncate'>{isAr ? 'طلب جديد' : 'New Order'}</span>

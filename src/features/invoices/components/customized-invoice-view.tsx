@@ -1,4 +1,4 @@
-import { Barcode as BarcodeIcon } from 'lucide-react'
+import { Barcode as BarcodeIcon, Gift } from 'lucide-react'
 import type { Invoice, InvoiceTemplate, Merchant, Branch } from '@/types/saas'
 
 interface CustomizedInvoiceViewProps {
@@ -9,6 +9,7 @@ interface CustomizedInvoiceViewProps {
   cashierName?: string
   className?: string
   isPrinting?: boolean
+  isGiftReceipt?: boolean
 }
 
 export function CustomizedInvoiceView({
@@ -19,6 +20,7 @@ export function CustomizedInvoiceView({
   cashierName,
   className = '',
   isPrinting: _isPrinting = false,
+  isGiftReceipt = false,
 }: CustomizedInvoiceViewProps) {
   // Extract custom template options or sensible defaults
   const primaryColor = template?.primaryColor || '#09090B'
@@ -85,9 +87,11 @@ export function CustomizedInvoiceView({
   const isThermal = paperSize === '80MM' || layoutStyle === 'THERMAL_POS'
   const invoiceDate = new Date(invoice.issuedAt || invoice.createdAt || Date.now())
 
-  // QR Code data: ZATCA/TLV format or direct link
+  // QR Code data: ZATCA/TLV format or gift-safe payload without prices
   const qrPayload = encodeURIComponent(
-    `Seller: ${businessName} | Tax: ${taxNumber} | Invoice: ${invoice.invoiceNumber} | Total: ${invoice.grandTotal} | Date: ${invoiceDate.toISOString()}`
+    isGiftReceipt
+      ? `Gift Receipt | Seller: ${businessName} | Invoice: ${invoice.invoiceNumber} | Date: ${invoiceDate.toISOString()}`
+      : `Seller: ${businessName} | Tax: ${taxNumber} | Invoice: ${invoice.invoiceNumber} | Total: ${invoice.grandTotal} | Date: ${invoiceDate.toISOString()}`
   )
 
   return (
@@ -229,6 +233,29 @@ export function CustomizedInvoiceView({
         </div>
       </div>
 
+      {isGiftReceipt && (
+        <div
+          className='my-2 px-3 py-1.5 rounded-lg border text-center flex items-center justify-center gap-1.5 text-[11px] font-black'
+          style={{
+            borderColor: `${primaryColor}35`,
+            backgroundColor: `${primaryColor}0d`,
+            color: primaryColor,
+          }}
+        >
+          <Gift className='size-3.5 shrink-0' />
+          <span>إيصال هدية • GIFT RECEIPT</span>
+        </div>
+      )}
+
+      {invoice.notes && !isGiftReceipt && (
+        <div className='mb-2 px-2 py-1 bg-zinc-50 rounded border border-zinc-200/80 text-[10px] text-zinc-600 flex items-center justify-between gap-2'>
+          <span className='font-semibold text-zinc-500'>مرجع / ملاحظات:</span>
+          <span className='font-mono font-bold text-zinc-800' dir='ltr'>
+            {invoice.notes}
+          </span>
+        </div>
+      )}
+
       {/* Items Table */}
       <div className='w-full overflow-x-auto'>
         <table className='w-full my-2.5 border-collapse text-right text-[11px]'>
@@ -242,9 +269,11 @@ export function CustomizedInvoiceView({
               style={{ color: primaryColor }}
             >
               <th className='py-1.5 px-2 text-right'>الصنف</th>
-              <th className='py-1.5 px-2 text-center'>الكمية</th>
-              <th className='py-1.5 px-2 text-left'>السعر</th>
-              <th className='py-1.5 px-2 text-left'>الإجمالي</th>
+              <th className={`py-1.5 px-2 ${isGiftReceipt ? 'text-left' : 'text-center'}`}>
+                الكمية
+              </th>
+              {!isGiftReceipt && <th className='py-1.5 px-2 text-left'>السعر</th>}
+              {!isGiftReceipt && <th className='py-1.5 px-2 text-left'>الإجمالي</th>}
             </tr>
           </thead>
           <tbody
@@ -269,16 +298,24 @@ export function CustomizedInvoiceView({
                   }
                 >
                   <td className='py-1 px-2 font-medium'>
-                    <div className='truncate max-w-[150px]'>{itemName}</div>
+                    <div className={isGiftReceipt ? 'truncate max-w-[220px]' : 'truncate max-w-[150px]'}>
+                      {itemName}
+                    </div>
                     {item.barcode && (
                       <div className='text-[8px] text-zinc-400 font-mono'>{item.barcode}</div>
                     )}
                   </td>
-                  <td className='py-1 px-2 text-center font-mono'>{qty}</td>
-                  <td className='py-1 px-2 text-left font-mono'>{formatPrice(unitPrice)}</td>
-                  <td className='py-1 px-2 text-left font-mono font-bold'>
-                    {formatPrice(total)}
+                  <td className={`py-1 px-2 font-mono font-semibold ${isGiftReceipt ? 'text-left' : 'text-center'}`}>
+                    {qty}
                   </td>
+                  {!isGiftReceipt && (
+                    <td className='py-1 px-2 text-left font-mono'>{formatPrice(unitPrice)}</td>
+                  )}
+                  {!isGiftReceipt && (
+                    <td className='py-1 px-2 text-left font-mono font-bold'>
+                      {formatPrice(total)}
+                    </td>
+                  )}
                 </tr>
               )
             })}
@@ -286,26 +323,37 @@ export function CustomizedInvoiceView({
         </table>
       </div>
 
-      {/* Summary / Totals */}
-      <div className='border-t border-zinc-200 pt-2 flex flex-col items-start space-y-1 text-[10px]'>
-        <div className='flex justify-between w-full sm:w-48 text-zinc-600'>
-          <span>المجموع الفرعي:</span>
-          <span className='font-mono font-semibold'>{formatPrice(invoice.subtotal)}</span>
+      {/* Summary / Totals (Hidden in Gift Receipt mode) */}
+      {isGiftReceipt ? (
+        <div className='border-t border-zinc-200 pt-2.5 text-center'>
+          <p className='text-[10px] font-bold text-zinc-700'>
+            🎁 إيصال هدية — الأسعار مخفية
+          </p>
+          <p className='text-[9px] text-zinc-500 mt-0.5'>
+            صالح للاستبدال وفقاً لسياسة المتجر باستخدام رقم الإيصال أو الباركود
+          </p>
         </div>
-        {showTaxDetails && (
+      ) : (
+        <div className='border-t border-zinc-200 pt-2 flex flex-col items-start space-y-1 text-[10px]'>
           <div className='flex justify-between w-full sm:w-48 text-zinc-600'>
-            <span>ضريبة القيمة المضافة (14%):</span>
-            <span className='font-mono font-semibold'>{formatPrice(invoice.taxTotal)}</span>
+            <span>المجموع الفرعي:</span>
+            <span className='font-mono font-semibold'>{formatPrice(invoice.subtotal)}</span>
           </div>
-        )}
-        <div
-          className='flex justify-between w-full sm:w-48 pt-1 border-t border-zinc-300 font-bold text-xs'
-          style={{ color: primaryColor }}
-        >
-          <span>الإجمالي النهائي:</span>
-          <span className='font-mono text-sm font-black'>{formatPrice(invoice.grandTotal)}</span>
+          {showTaxDetails && (
+            <div className='flex justify-between w-full sm:w-48 text-zinc-600'>
+              <span>ضريبة القيمة المضافة (14%):</span>
+              <span className='font-mono font-semibold'>{formatPrice(invoice.taxTotal)}</span>
+            </div>
+          )}
+          <div
+            className='flex justify-between w-full sm:w-48 pt-1 border-t border-zinc-300 font-bold text-xs'
+            style={{ color: primaryColor }}
+          >
+            <span>الإجمالي النهائي:</span>
+            <span className='font-mono text-sm font-black'>{formatPrice(invoice.grandTotal)}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Footer Notes & QR & Barcode */}
       <div className='mt-4 pt-3 border-t border-dashed border-zinc-300 flex flex-col gap-2'>

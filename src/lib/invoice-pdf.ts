@@ -7,6 +7,7 @@ interface GenerateInvoicePdfOptions {
   template?: InvoiceTemplate | null
   cashierName?: string
   lang?: 'ar' | 'en'
+  isGiftReceipt?: boolean
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -203,6 +204,7 @@ export async function generateInvoicePdfBase64({
   branch,
   template,
   cashierName,
+  isGiftReceipt = false,
 }: GenerateInvoicePdfOptions): Promise<string> {
   // Extract exact template options matching CustomizedInvoiceView
   const primaryColor = template?.primaryColor || '#09090B'
@@ -241,7 +243,9 @@ export async function generateInvoicePdfBase64({
   const items = Array.isArray(invoice.items) ? invoice.items : []
 
   const qrPayload = encodeURIComponent(
-    `Seller: ${businessName} | Tax: ${taxNumber} | Invoice: ${invoice.invoiceNumber} | Total: ${invoice.grandTotal} | Date: ${invoiceDate.toISOString()}`
+    isGiftReceipt
+      ? `Gift Receipt | Seller: ${businessName} | Invoice: ${invoice.invoiceNumber} | Date: ${invoiceDate.toISOString()}`
+      : `Seller: ${businessName} | Tax: ${taxNumber} | Invoice: ${invoice.invoiceNumber} | Total: ${invoice.grandTotal} | Date: ${invoiceDate.toISOString()}`
   )
   const qrUrl = showQrCode
     ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${qrPayload}`
@@ -282,7 +286,7 @@ export async function generateInvoicePdfBase64({
   const tableHeaderH = 30
   const rowH = 38
   const tableBodyH = Math.max(1, items.length) * rowH
-  const summaryH = showTaxDetails ? 86 : 64
+  const summaryH = isGiftReceipt ? 52 : showTaxDetails ? 86 : 64
   const footerQrH =
     showQrCode && qrPosition !== 'HEADER_RIGHT'
       ? qrPosition === 'FOOTER_CENTER'
@@ -562,11 +566,16 @@ export async function generateInvoicePdfBase64({
   ctx.direction = 'rtl'
   ctx.textAlign = 'right'
   ctx.fillText('الصنف', colItemRightX, thMidY)
-  ctx.textAlign = 'center'
-  ctx.fillText('الكمية', colQtyX, thMidY)
-  ctx.textAlign = 'left'
-  ctx.fillText('السعر', colPriceX, thMidY)
-  ctx.fillText('الإجمالي', colTotalX, thMidY)
+  if (isGiftReceipt) {
+    ctx.textAlign = 'left'
+    ctx.fillText('الكمية', colTotalX, thMidY)
+  } else {
+    ctx.textAlign = 'center'
+    ctx.fillText('الكمية', colQtyX, thMidY)
+    ctx.textAlign = 'left'
+    ctx.fillText('السعر', colPriceX, thMidY)
+    ctx.fillText('الإجمالي', colTotalX, thMidY)
+  }
 
   y += tableHeaderH
 
@@ -600,7 +609,7 @@ export async function generateInvoicePdfBase64({
     ctx.textAlign = 'right'
     ctx.fillStyle = '#27272A'
     ctx.font = `600 11.5px ${fontMain}`
-    const maxItemW = colItemRightX - colQtyX - 24
+    const maxItemW = isGiftReceipt ? contentW - 65 : colItemRightX - colQtyX - 24
     if (item.barcode) {
       ctx.fillText(truncateText(ctx, itemName, maxItemW), colItemRightX, y + 14)
       ctx.direction = 'ltr'
@@ -614,21 +623,23 @@ export async function generateInvoicePdfBase64({
 
     // Qty
     ctx.direction = 'ltr'
-    ctx.textAlign = 'center'
+    ctx.textAlign = isGiftReceipt ? 'left' : 'center'
     ctx.fillStyle = '#3F3F46'
     ctx.font = `600 11px ${fontMono}`
-    ctx.fillText(String(qty), colQtyX, rowMidY)
+    ctx.fillText(String(qty), isGiftReceipt ? colTotalX : colQtyX, rowMidY)
 
-    // Unit price
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#3F3F46'
-    ctx.font = `500 10.5px ${fontMono}`
-    ctx.fillText(formatPrice(unitPrice), colPriceX, rowMidY)
+    if (!isGiftReceipt) {
+      // Unit price
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#3F3F46'
+      ctx.font = `500 10.5px ${fontMono}`
+      ctx.fillText(formatPrice(unitPrice), colPriceX, rowMidY)
 
-    // Line total
-    ctx.fillStyle = '#18181B'
-    ctx.font = `700 11px ${fontMono}`
-    ctx.fillText(formatPrice(total), colTotalX, rowMidY)
+      // Line total
+      ctx.fillStyle = '#18181B'
+      ctx.font = `700 11px ${fontMono}`
+      ctx.fillText(formatPrice(total), colTotalX, rowMidY)
+    }
 
     y += rowH
   })
@@ -637,7 +648,7 @@ export async function generateInvoicePdfBase64({
     y += rowH
   }
 
-  // ── 6. Summary / Totals (Exact CustomizedInvoiceView style) ──
+  // ── 6. Summary / Totals (Hidden in Gift Receipt mode) ──
   ctx.strokeStyle = '#E4E4E7'
   ctx.lineWidth = 1
   ctx.beginPath()
@@ -646,39 +657,52 @@ export async function generateInvoicePdfBase64({
   ctx.stroke()
   y += 18
 
-  const sumW = Math.min(280, contentW)
-  const sumRightX = W - PAD
-  const sumLeftX = sumRightX - sumW
-
-  const drawTotalRow = (label: string, value: string, bold = false, color = '#52525B') => {
+  if (isGiftReceipt) {
+    ctx.fillStyle = hexToRgba(primaryColor, 0.06)
+    drawRoundedRect(ctx, PAD, y - 6, contentW, 34, 8)
+    ctx.fill()
     ctx.direction = 'rtl'
-    ctx.textAlign = 'right'
-    ctx.fillStyle = color
-    ctx.font = `${bold ? '700 12.5px' : '500 11px'} ${fontMain}`
-    ctx.fillText(label, sumRightX, y)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = primaryColor
+    ctx.font = `700 11.5px ${fontMain}`
+    ctx.fillText('إيصال هدية • Gift Receipt (الأسعار مخفية)', W / 2, y + 11)
+    y += 38
+  } else {
+    const sumW = Math.min(280, contentW)
+    const sumRightX = W - PAD
+    const sumLeftX = sumRightX - sumW
 
-    ctx.direction = 'ltr'
-    ctx.textAlign = 'left'
-    ctx.fillStyle = bold ? color : '#27272A'
-    ctx.font = `${bold ? '800 13.5px' : '600 11px'} ${fontMono}`
-    ctx.fillText(value, sumLeftX, y)
-    y += bold ? 24 : 20
+    const drawTotalRow = (label: string, value: string, bold = false, color = '#52525B') => {
+      ctx.direction = 'rtl'
+      ctx.textAlign = 'right'
+      ctx.fillStyle = color
+      ctx.font = `${bold ? '700 12.5px' : '500 11px'} ${fontMain}`
+      ctx.fillText(label, sumRightX, y)
+
+      ctx.direction = 'ltr'
+      ctx.textAlign = 'left'
+      ctx.fillStyle = bold ? color : '#27272A'
+      ctx.font = `${bold ? '800 13.5px' : '600 11px'} ${fontMono}`
+      ctx.fillText(value, sumLeftX, y)
+      y += bold ? 24 : 20
+    }
+
+    drawTotalRow('المجموع الفرعي:', formatPrice(invoice.subtotal))
+    if (showTaxDetails) {
+      drawTotalRow('ضريبة القيمة المضافة (14%):', formatPrice(invoice.taxTotal))
+    }
+
+    ctx.strokeStyle = '#D4D4D8'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(sumLeftX, y - 10)
+    ctx.lineTo(sumRightX, y - 10)
+    ctx.stroke()
+    y += 4
+
+    drawTotalRow('الإجمالي النهائي:', formatPrice(invoice.grandTotal), true, primaryColor)
   }
-
-  drawTotalRow('المجموع الفرعي:', formatPrice(invoice.subtotal))
-  if (showTaxDetails) {
-    drawTotalRow('ضريبة القيمة المضافة (14%):', formatPrice(invoice.taxTotal))
-  }
-
-  ctx.strokeStyle = '#D4D4D8'
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(sumLeftX, y - 10)
-  ctx.lineTo(sumRightX, y - 10)
-  ctx.stroke()
-  y += 4
-
-  drawTotalRow('الإجمالي النهائي:', formatPrice(invoice.grandTotal), true, primaryColor)
 
   // ── 7. Dashed Footer + Notice + ZATCA QR ──
   y += 10

@@ -350,6 +350,14 @@ export interface SaaSState {
   fetchFromBackend: () => Promise<void>
 }
 
+function notifyInventorySync(type: string) {
+  try {
+    const bc = new BroadcastChannel('saas_inventory_sync')
+    bc.postMessage({ type, at: Date.now() })
+    bc.close()
+  } catch {}
+}
+
 export const useSaaSStore = create<SaaSState>()(
   persist(
     (set, get) => ({
@@ -809,6 +817,7 @@ export const useSaaSStore = create<SaaSState>()(
                 products: state.products.map((p) => (p.id === id ? { ...p, id: saved.id } : p)),
               }))
             }
+            notifyInventorySync('PRODUCTS_UPDATED')
           })
           .catch((err) => console.warn('Failed to sync product to DB:', err.message))
 
@@ -851,9 +860,10 @@ export const useSaaSStore = create<SaaSState>()(
           auditLogs: [log, ...state.auditLogs],
         }))
 
-        // Sync with backend SQLite database
+        // Sync with backend SQLite database & notify open POS / Warehouse tabs
         api.products
           .update(id, data)
+          .then(() => notifyInventorySync('PRODUCTS_UPDATED'))
           .catch((err) => console.warn('Failed to update product in DB:', err.message))
 
         return { success: true }
@@ -1864,13 +1874,35 @@ export const useSaaSStore = create<SaaSState>()(
         try {
           const saved = await api.invoices.create(data)
           if (saved && saved.id) {
+            // Deduct sold product quantities from local Zustand inventory immediately
+            const soldByProduct = new Map<string, number>()
+            for (const it of data.items || []) {
+              if (it?.productId) {
+                const q = Math.max(1, Number(it.quantity) || 1)
+                soldByProduct.set(it.productId, (soldByProduct.get(it.productId) || 0) + q)
+              }
+            }
+
             set((state) => ({
               invoices: state.invoices.map((inv) => (inv.id === tempId ? saved : inv)),
+              products:
+                soldByProduct.size > 0
+                  ? state.products.map((p) => {
+                      const sold = soldByProduct.get(p.id)
+                      if (!sold) return p
+                      return { ...p, stocks: Math.max(0, (p.stocks ?? 0) - sold) }
+                    })
+                  : state.products,
             }))
+            notifyInventorySync('PRODUCTS_UPDATED')
             return saved
           }
         } catch (err: any) {
-          console.warn('Failed to sync invoice to DB:', err.message)
+          // Roll back optimistic invoice and propagate stock/validation errors to caller
+          set((state) => ({
+            invoices: state.invoices.filter((inv) => inv.id !== tempId),
+          }))
+          throw err
         }
         return tempInvoice
       },

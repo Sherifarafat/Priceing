@@ -550,45 +550,92 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
     const count = await prisma.invoice.count()
     const invoiceNumber = `INV-${dateStr}-${String(count + 1).padStart(4, '0')}`
 
-    const invoice = await prisma.invoice.create({
-      data: {
-        invoiceNumber,
-        merchantId: targetMerchantId,
-        branchId: branchId || null,
-        customerName: customerName ? customerName.trim() : null,
-        customerPhone: customerPhone ? customerPhone.trim() : null,
-        customerTaxNo: customerTaxNo ? customerTaxNo.trim() : null,
-        paymentMethod: paymentMethod || 'CASH',
-        status: status || 'PAID',
-        subtotal: Number(subtotal) || 0,
-        taxTotal: Number(taxTotal) || 0,
-        feesTotal: Number(feesTotal) || 0,
-        discountTotal: Number(discountTotal) || 0,
-        grandTotal: Number(grandTotal) || 0,
-        appliedFees: appliedFees ? (typeof appliedFees === 'string' ? appliedFees : JSON.stringify(appliedFees)) : null,
-        notes: notes ? notes.trim() : null,
-        items: {
-          create: items.map((it: any) => ({
-            productId: it.productId || null,
-            productName: it.productName || 'Product',
-            barcode: it.barcode || null,
-            quantity: Number(it.quantity) || 1,
-            unitPrice: Number(it.unitPrice) || 0,
-            totalPrice: Number(it.totalPrice) || 0,
-            feeIds: it.feeIds ? JSON.stringify(it.feeIds) : null,
-          })),
+    // Aggregate requested quantities per real productId (services have productId = null)
+    const requestedQtyByProduct = new Map<string, number>()
+    for (const it of items) {
+      const pid = typeof it?.productId === 'string' && it.productId.trim() ? it.productId.trim() : null
+      if (!pid) continue
+      const qty = Math.max(1, Number(it.quantity) || 1)
+      requestedQtyByProduct.set(pid, (requestedQtyByProduct.get(pid) || 0) + qty)
+    }
+
+    const invoice = await prisma.$transaction(async (tx) => {
+      // 1. Validate & atomically deduct stock for every product item
+      for (const [pid, qty] of requestedQtyByProduct.entries()) {
+        const prod = await tx.product.findUnique({
+          where: { id: pid },
+          select: { id: true, name: true, stocks: true },
+        })
+        if (!prod) continue
+
+        const available = Number(prod.stocks ?? 0)
+        if (available <= 0) {
+          const err: any = new Error(
+            `المنتج "${prod.name}" غير متوفر بالمخزن (الكمية 0) ولا يمكن إتمام بيعه.`
+          )
+          err.statusCode = 400
+          throw err
+        }
+        if (available < qty) {
+          const err: any = new Error(
+            `الكمية المطلوبة من "${prod.name}" (${qty}) أكبر من المتاح بالمخزن (${available}).`
+          )
+          err.statusCode = 400
+          throw err
+        }
+
+        await tx.product.update({
+          where: { id: prod.id },
+          data: { stocks: { decrement: qty } },
+        })
+      }
+
+      // 2. Create invoice & line items
+      return tx.invoice.create({
+        data: {
+          invoiceNumber,
+          merchantId: targetMerchantId,
+          branchId: branchId || null,
+          customerName: customerName ? customerName.trim() : null,
+          customerPhone: customerPhone ? customerPhone.trim() : null,
+          customerTaxNo: customerTaxNo ? customerTaxNo.trim() : null,
+          paymentMethod: paymentMethod || 'CASH',
+          status: status || 'PAID',
+          subtotal: Number(subtotal) || 0,
+          taxTotal: Number(taxTotal) || 0,
+          feesTotal: Number(feesTotal) || 0,
+          discountTotal: Number(discountTotal) || 0,
+          grandTotal: Number(grandTotal) || 0,
+          appliedFees: appliedFees
+            ? typeof appliedFees === 'string'
+              ? appliedFees
+              : JSON.stringify(appliedFees)
+            : null,
+          notes: notes ? notes.trim() : null,
+          items: {
+            create: items.map((it: any) => ({
+              productId: it.productId || null,
+              productName: it.productName || 'Product',
+              barcode: it.barcode || null,
+              quantity: Number(it.quantity) || 1,
+              unitPrice: Number(it.unitPrice) || 0,
+              totalPrice: Number(it.totalPrice) || 0,
+              feeIds: it.feeIds ? JSON.stringify(it.feeIds) : null,
+            })),
+          },
         },
-      },
-      include: {
-        merchant: { select: { id: true, name: true, logo: true } },
-        branch: { select: { id: true, name: true, address: true } },
-        items: true,
-      },
+        include: {
+          merchant: { select: { id: true, name: true, logo: true } },
+          branch: { select: { id: true, name: true, address: true } },
+          items: true,
+        },
+      })
     })
 
     res.status(201).json(invoice)
   } catch (error: any) {
-    res.status(500).json({ error: error.message })
+    const statusCode = error?.statusCode === 400 ? 400 : 500
+    res.status(statusCode).json({ error: error.message })
   }
 })
 

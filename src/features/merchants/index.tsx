@@ -29,6 +29,7 @@ import {
   Activity,
   TrendingUp,
   ScanLine,
+  Zap,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -183,6 +184,12 @@ const MERCHANT_FEATURE_TOGGLES: Array<{
     label: 'Customer Mobile Scanner Live Endpoint',
     description: 'Dashboard live mobile scanner launch banner',
     icon: ScanLine,
+  },
+  {
+    key: 'instapayAnimation',
+    label: 'Instapay Animation Flow',
+    description: 'Animated Instapay QR & voice confirmation flow in POS checkout',
+    icon: Zap,
   },
 ]
 

@@ -22,6 +22,9 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Check,
+  Minus,
+  Package,
+  AlertTriangle,
 } from 'lucide-react'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 import { toast } from 'sonner'
@@ -86,8 +89,33 @@ export function ProductsView() {
     updateProduct,
     deleteProduct,
     bulkAdjustProductPrices,
+    fetchFromBackend,
     hasPermission,
   } = useSaaSStore()
+
+  // Live sync warehouse quantities whenever POS completes a sale or tab regains focus
+  React.useEffect(() => {
+    const syncNow = () => {
+      fetchFromBackend().catch(() => {})
+    }
+    const handleVisibility = () => {
+      if (!document.hidden) syncNow()
+    }
+    window.addEventListener('focus', syncNow)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    let bc: BroadcastChannel | null = null
+    try {
+      bc = new BroadcastChannel('saas_inventory_sync')
+      bc.onmessage = () => syncNow()
+    } catch {}
+
+    return () => {
+      window.removeEventListener('focus', syncNow)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      if (bc) bc.close()
+    }
+  }, [fetchFromBackend])
 
   // Current merchant context
   const isSuperAdmin = currentUser.role === 'SUPER_ADMIN'
@@ -136,6 +164,9 @@ export function ProductsView() {
   const [searchTerm, setSearchTerm] = React.useState('')
   const [selectedCategory, setSelectedCategory] = React.useState<string>('all')
   const [selectedStatus, setSelectedStatus] = React.useState<string>('all')
+  const [selectedStockFilter, setSelectedStockFilter] = React.useState<
+    'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
+  >('all')
 
   // Pagination
   const [currentPage, setCurrentPage] = React.useState(1)
@@ -143,7 +174,7 @@ export function ProductsView() {
 
   React.useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, selectedCategory, selectedStatus, selectedMerchantFilter, pageSize])
+  }, [searchTerm, selectedCategory, selectedStatus, selectedStockFilter, selectedMerchantFilter, pageSize])
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
@@ -235,6 +266,7 @@ export function ProductsView() {
   const [formName, setFormName] = React.useState('')
   const [formBarcode, setFormBarcode] = React.useState('')
   const [formPrice, setFormPrice] = React.useState('')
+  const [formStocks, setFormStocks] = React.useState('10')
   const [formDescription, setFormDescription] = React.useState('')
   const [formImageUrl, setFormImageUrl] = React.useState('')
   const [formCategoryId, setFormCategoryId] = React.useState<string>('')
@@ -246,6 +278,7 @@ export function ProductsView() {
     setFormName('')
     setFormBarcode('')
     setFormPrice('')
+    setFormStocks('10')
     setFormDescription('')
     setFormImageUrl('')
     setFormCategoryId('')
@@ -269,6 +302,7 @@ export function ProductsView() {
     setFormName(prod.name)
     setFormBarcode(prod.barcode)
     setFormPrice(prod.price.toString())
+    setFormStocks(String(Math.max(0, prod.stocks ?? 0)))
     setFormDescription(prod.description || '')
     setFormImageUrl(prod.imageUrl || '')
     setFormCategoryId(prod.categoryId || '')
@@ -277,22 +311,34 @@ export function ProductsView() {
     setFormError(null)
   }
 
+  const handleQuickAdjustStock = (prod: Product, delta: number) => {
+    const currentStock = Math.max(0, prod.stocks ?? 0)
+    const nextStock = Math.max(0, currentStock + delta)
+    if (nextStock === currentStock) return
+    updateProduct(prod.id, { stocks: nextStock })
+  }
+
   // Handle Save
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
 
     if (!formName.trim()) {
-      setFormError('Product Name is required.')
+      setFormError(t('اسم المنتج مطلوب.', 'Product Name is required.'))
       return
     }
     if (!formBarcode.trim()) {
-      setFormError('Barcode is required.')
+      setFormError(t('الباركود مطلوب.', 'Barcode is required.'))
       return
     }
     const priceNum = parseFloat(formPrice)
     if (isNaN(priceNum) || priceNum < 0) {
-      setFormError('Price must be a valid positive number.')
+      setFormError(t('السعر يجب أن يكون رقماً صحيحاً موجباً.', 'Price must be a valid positive number.'))
+      return
+    }
+    const stocksNum = parseInt(formStocks, 10)
+    if (isNaN(stocksNum) || stocksNum < 0) {
+      setFormError(t('كمية المخزن يجب أن تكون 0 أو أكثر.', 'Stock quantity must be 0 or greater.'))
       return
     }
 
@@ -302,6 +348,7 @@ export function ProductsView() {
         name: formName.trim(),
         barcode: formBarcode.trim(),
         price: priceNum,
+        stocks: stocksNum,
         description: formDescription.trim(),
         imageUrl: formImageUrl.trim(),
         categoryId: formCategoryId || null,
@@ -319,6 +366,7 @@ export function ProductsView() {
         name: formName.trim(),
         barcode: formBarcode.trim(),
         price: priceNum,
+        stocks: stocksNum,
         description: formDescription.trim(),
         imageUrl: formImageUrl.trim(),
         categoryId: formCategoryId || null,
@@ -500,6 +548,14 @@ export function ProductsView() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [merchantProducts, currency.symbol])
 
+  // Inventory summary counts
+  const totalUnitsInStock = merchantProducts.reduce((sum, p) => sum + Math.max(0, p.stocks ?? 0), 0)
+  const lowStockCount = merchantProducts.filter((p) => {
+    const s = Math.max(0, p.stocks ?? 0)
+    return s > 0 && s <= 5
+  }).length
+  const outOfStockCount = merchantProducts.filter((p) => Math.max(0, p.stocks ?? 0) === 0).length
+
   // Filtering
   const filteredProducts = merchantProducts.filter((p) => {
     const q = searchTerm.trim().toLowerCase()
@@ -517,7 +573,13 @@ export function ProductsView() {
       (selectedCategory === 'uncategorized' && !p.categoryId) ||
       p.categoryId === selectedCategory
     const matchesStatus = selectedStatus === 'all' || p.status === selectedStatus
-    return matchesSearch && matchesCat && matchesStatus
+    const stockVal = Math.max(0, p.stocks ?? 0)
+    const matchesStock =
+      selectedStockFilter === 'all' ||
+      (selectedStockFilter === 'in_stock' && stockVal > 0) ||
+      (selectedStockFilter === 'low_stock' && stockVal > 0 && stockVal <= 5) ||
+      (selectedStockFilter === 'out_of_stock' && stockVal === 0)
+    return matchesSearch && matchesCat && matchesStatus && matchesStock
   })
 
   // Pagination calculation
@@ -552,12 +614,43 @@ export function ProductsView() {
       </Header>
 
       <Main className='flex flex-1 flex-col gap-5 p-4 md:p-6'>
-        {/* Top Actions & Statistics */}
+        {/* Top Actions & Inventory Status Strip */}
         <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-4'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>Product Catalog</h2>
-            <p className='text-xs text-muted-foreground'>
-              Manage products, barcodes, and prices for {merchant?.name}. Catalog is shared across all branches.
+            <div className='flex flex-wrap items-center gap-2'>
+              <h2 className='text-2xl font-bold tracking-tight'>
+                {t('المنتجات والمخزن', 'Products & Inventory')}
+              </h2>
+              <Badge variant='outline' className='text-[11px] font-mono font-bold bg-muted/50 gap-1'>
+                <Package className='size-3' />
+                {totalUnitsInStock} {t('قطعة بالمخزن', 'in stock')}
+              </Badge>
+              {lowStockCount > 0 && (
+                <Badge
+                  variant='outline'
+                  onClick={() => setSelectedStockFilter(selectedStockFilter === 'low_stock' ? 'all' : 'low_stock')}
+                  className='text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 cursor-pointer gap-1'
+                >
+                  <AlertTriangle className='size-3' />
+                  {lowStockCount} {t('مخزون منخفض', 'low stock')}
+                </Badge>
+              )}
+              {outOfStockCount > 0 && (
+                <Badge
+                  variant='outline'
+                  onClick={() => setSelectedStockFilter(selectedStockFilter === 'out_of_stock' ? 'all' : 'out_of_stock')}
+                  className='text-[11px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 cursor-pointer gap-1'
+                >
+                  <XCircle className='size-3' />
+                  {outOfStockCount} {t('نفذ من المخزن', 'out of stock')}
+                </Badge>
+              )}
+            </div>
+            <p className='text-xs text-muted-foreground mt-1'>
+              {t(
+                `إدارة المنتجات والمخزون لمتجر ${merchant?.name || ''} — يتم الخصم تلقائياً عند كل عملية بيع ومنع البيع عند نفاذ الكمية.`,
+                `Manage products, barcodes, prices & warehouse stock for ${merchant?.name || ''}. Stock deducts automatically on every sale.`
+              )}
             </p>
           </div>
           <div className='flex flex-wrap items-center gap-2'>
@@ -662,13 +755,23 @@ export function ProductsView() {
                 ))}
               </select>
               <select
+                value={selectedStockFilter}
+                onChange={(e) => setSelectedStockFilter(e.target.value as any)}
+                className='rounded-md border bg-background px-2.5 py-1.5 text-xs text-foreground shadow-2xs'
+              >
+                <option value='all'>{t('كل المخزون', 'All Stock')}</option>
+                <option value='in_stock'>{t('متوفر بالمخزن', 'In Stock (> 0)')}</option>
+                <option value='low_stock'>{t('مخزون منخفض (1–5)', 'Low Stock (1–5)')}</option>
+                <option value='out_of_stock'>{t('نفذ من المخزن (0)', 'Out of Stock (0)')}</option>
+              </select>
+              <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className='rounded-md border bg-background px-2.5 py-1.5 text-xs text-foreground shadow-2xs'
               >
-                <option value='all'>All Statuses</option>
-                <option value='Active'>Active</option>
-                <option value='Inactive'>Inactive</option>
+                <option value='all'>{t('كل الحالات', 'All Statuses')}</option>
+                <option value='Active'>{t('نشط', 'Active')}</option>
+                <option value='Inactive'>{t('متوقف', 'Inactive')}</option>
               </select>
             </div>
           </div>
@@ -680,24 +783,31 @@ export function ProductsView() {
             <table className='w-full text-left text-xs'>
               <thead className='border-b bg-muted/50 font-medium text-muted-foreground uppercase text-[10px] tracking-wider'>
                 <tr>
-                  <th className='p-3.5'>Product</th>
-                  <th className='p-3.5'>Barcode</th>
-                  <th className='p-3.5'>Category</th>
-                  <th className='p-3.5'>Price</th>
-                  <th className='p-3.5'>Status</th>
-                  <th className='p-3.5 text-right'>Actions</th>
+                  <th className='p-3.5'>{t('المنتج', 'Product')}</th>
+                  <th className='p-3.5'>{t('الباركود', 'Barcode')}</th>
+                  <th className='p-3.5'>{t('القسم', 'Category')}</th>
+                  <th className='p-3.5'>{t('السعر', 'Price')}</th>
+                  <th className='p-3.5'>{t('المخزن (الكمية)', 'Stock')}</th>
+                  <th className='p-3.5'>{t('الحالة', 'Status')}</th>
+                  <th className='p-3.5 text-right'>{t('إجراءات', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className='divide-y'>
                 {paginatedProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className='p-8 text-center text-muted-foreground'>
-                      No products found. Click &quot;Add Product&quot; or &quot;Bulk Operations&quot; to populate catalog.
+                    <td colSpan={7} className='p-8 text-center text-muted-foreground'>
+                      {t(
+                        'لا توجد منتجات مطابقة. اضغط "إضافة منتج" لإضافة منتجاتك للمخزن.',
+                        'No products found. Click "Add Product" or "Bulk Operations" to populate catalog.'
+                      )}
                     </td>
                   </tr>
                 ) : (
                   paginatedProducts.map((prod) => {
                     const cat = categories.find((c) => c.id === prod.categoryId)
+                    const stockQty = Math.max(0, prod.stocks ?? 0)
+                    const isOutOfStock = stockQty === 0
+                    const isLowStock = stockQty > 0 && stockQty <= 5
                     return (
                       <tr key={prod.id} className='hover:bg-muted/30 transition-colors'>
                         <td className='p-3.5 flex items-center gap-3'>
@@ -759,6 +869,62 @@ export function ProductsView() {
                               })}
                             </div>
                           )}
+                        </td>
+                        <td className='p-3.5'>
+                          <div className='flex items-center gap-2'>
+                            {canEdit ? (
+                              <div className='inline-flex items-center gap-1 bg-muted/60 border border-border/80 rounded-lg p-0.5'>
+                                <button
+                                  type='button'
+                                  disabled={stockQty <= 0}
+                                  onClick={() => handleQuickAdjustStock(prod, -1)}
+                                  className='size-6 rounded-md bg-background hover:bg-muted text-foreground flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors'
+                                  title={t('إنقاص 1 من المخزن', 'Decrease stock by 1')}
+                                >
+                                  <Minus className='size-3' />
+                                </button>
+                                <span
+                                  className={`min-w-[28px] text-center font-mono text-xs font-extrabold ${
+                                    isOutOfStock
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : isLowStock
+                                        ? 'text-amber-600 dark:text-amber-400'
+                                        : 'text-foreground'
+                                  }`}
+                                >
+                                  {stockQty}
+                                </span>
+                                <button
+                                  type='button'
+                                  onClick={() => handleQuickAdjustStock(prod, 1)}
+                                  className='size-6 rounded-md bg-background hover:bg-muted text-foreground flex items-center justify-center cursor-pointer transition-colors'
+                                  title={t('إضافة 1 للمخزن', 'Increase stock by 1')}
+                                >
+                                  <Plus className='size-3' />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className='font-mono text-xs font-bold text-foreground'>
+                                {stockQty}
+                              </span>
+                            )}
+                            <Badge
+                              variant='outline'
+                              className={`text-[10px] font-bold px-1.5 py-0 h-5 ${
+                                isOutOfStock
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                                  : isLowStock
+                                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                              }`}
+                            >
+                              {isOutOfStock
+                                ? t('نفذ', 'Out')
+                                : isLowStock
+                                  ? t('منخفض', 'Low')
+                                  : t('متوفر', 'In Stock')}
+                            </Badge>
+                          </div>
                         </td>
                         <td className='p-3.5'>
                           <Badge
@@ -978,10 +1144,10 @@ export function ProductsView() {
                 />
               </div>
 
-              {/* Barcode & Price */}
-              <div className='grid grid-cols-2 gap-3'>
+              {/* Barcode, Price & Stock Quantity */}
+              <div className='grid grid-cols-3 gap-3'>
                 <div>
-                  <label className='font-semibold block mb-1'>Barcode *</label>
+                  <label className='font-semibold block mb-1'>{t('الباركود *', 'Barcode *')}</label>
                   <Input
                     required
                     placeholder='e.g. 5449000000996'
@@ -992,7 +1158,7 @@ export function ProductsView() {
                 </div>
                 <div>
                   <label className='font-semibold block mb-1'>
-                    Price ({currency.symbol}) *
+                    {t(`السعر (${currency.symbol}) *`, `Price (${currency.symbol}) *`)}
                   </label>
                   <Input
                     required
@@ -1003,6 +1169,21 @@ export function ProductsView() {
                     value={formPrice}
                     onChange={(e) => setFormPrice(e.target.value)}
                     className='text-xs font-mono'
+                  />
+                </div>
+                <div>
+                  <label className='font-semibold block mb-1'>
+                    {t('الكمية بالمخزن *', 'Stock Qty *')}
+                  </label>
+                  <Input
+                    required
+                    type='number'
+                    step='1'
+                    min='0'
+                    placeholder='0'
+                    value={formStocks}
+                    onChange={(e) => setFormStocks(e.target.value)}
+                    className='text-xs font-mono font-bold'
                   />
                 </div>
               </div>

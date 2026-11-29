@@ -5,9 +5,28 @@ export interface POSCartItem {
   quantity: number
   unitPrice: number
   total: number
+  note?: string
 }
 
-export type PaymentMethod = 'CASH' | 'CARD' | 'QR' | 'INSTAPAY'
+export type SinglePaymentMethod = 'CASH' | 'CARD' | 'QR' | 'INSTAPAY'
+export type PaymentMethod = SinglePaymentMethod | 'SPLIT'
+
+export interface SplitPaymentEntry {
+  id: string
+  method: SinglePaymentMethod
+  amount: string
+  referenceNumber?: string
+}
+
+export interface HeldOrder {
+  id: string
+  label: string
+  createdAt: string
+  cashierName: string
+  items: POSCartItem[]
+  discountPercent: number
+  total: number
+}
 
 export interface POSSession {
   merchant: Merchant

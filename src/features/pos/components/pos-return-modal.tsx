@@ -520,7 +520,7 @@ export function PosReturnModal({
 
             {/* Active Return Policy Pill */}
             <Badge variant='outline' className='gap-1.5 text-[11px] font-bold bg-muted/50'>
-              <ShieldCheck className='size-3.5 text-emerald-600 dark:text-[#3EEA85]' />
+              <ShieldCheck className='size-3.5 text-foreground' />
               <span>
                 {policy.returnPolicyDays === 0
                   ? t('المرتجع غير مسموح', 'Returns disabled')
@@ -596,7 +596,7 @@ export function PosReturnModal({
                               {t('مرتجع جزئي', 'Partial Return')}
                             </Badge>
                           ) : (
-                            <Badge variant='outline' className='text-[10px] text-emerald-600 border-emerald-500/40'>
+                            <Badge variant='outline' className='text-[10px] text-foreground border-border'>
                               {t('مدفوعة', 'Paid')}
                             </Badge>
                           )}
@@ -657,7 +657,7 @@ export function PosReturnModal({
               )}
 
               {windowInfo?.isAllowed ? (
-                <span className='inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-[#3EEA85]'>
+                <span className='inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-muted text-foreground'>
                   <CheckCircle2 className='size-3.5' />
                   {t(
                     `ضمن مدة المرتجع (متبقي ${windowInfo.remainingDays} يوم)`,

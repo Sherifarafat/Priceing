@@ -129,16 +129,6 @@ export function OffersView() {
     })
   }, [scopedOffers, statusFilter, searchTerm, products])
 
-  // Stats
-  const activeOffersCount = scopedOffers.filter((o) => o.isActive).length
-  const activeOfferProductIds = React.useMemo(() => {
-    const set = new Set<string>()
-    scopedOffers
-      .filter((o) => o.isActive)
-      .forEach((o) => (o.productIds || []).forEach((pid) => set.add(pid)))
-    return set.size
-  }, [scopedOffers])
-
   // Dialog states
   const [isDialogOpen, setIsDialogOpen] = React.useState(false)
   const [editingOffer, setEditingOffer] = React.useState<Offer | null>(null)
@@ -340,51 +330,6 @@ export function OffersView() {
               <span>{t('إنشاء عرض جديد', 'New Offer')}</span>
             </Button>
           )}
-        </div>
-
-        {/* Summary KPI Cards (Consistent with Dashboard & Invoices) */}
-        <div className='grid grid-cols-1 sm:grid-cols-3 gap-3.5'>
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('إجمالي العروض', 'Total Offers')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {scopedOffers.length}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-muted border border-border/70 flex items-center justify-center'>
-              <BadgePercent className='size-5 text-foreground' />
-            </div>
-          </Card>
-
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('العروض النشطة الآن', 'Active Offers')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {activeOffersCount}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-[#3EEA85] flex items-center justify-center'>
-              <CheckCircle2 className='size-5' />
-            </div>
-          </Card>
-
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('المنتجات عليها خصم فعّال', 'Discounted Products')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {activeOfferProductIds}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-muted border border-border/70 flex items-center justify-center'>
-              <Package className='size-5 text-foreground' />
-            </div>
-          </Card>
         </div>
 
         {/* Search & Filter Toolbar */}

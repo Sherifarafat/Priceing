@@ -165,8 +165,6 @@ export function CategoriesView() {
     }
   }
 
-  const uncategorizedCount = scopedProducts.filter((p) => !p.categoryId).length
-  const categorizedCount = scopedProducts.length - uncategorizedCount
   const productsAffected = deletingCategory
     ? scopedProducts.filter((p) => p.categoryId === deletingCategory.id).length
     : 0
@@ -212,51 +210,6 @@ export function CategoriesView() {
               <span>{t('إضافة قسم جديد', 'New Category')}</span>
             </Button>
           )}
-        </div>
-
-        {/* Summary KPI Cards */}
-        <div className='grid grid-cols-1 sm:grid-cols-3 gap-3.5'>
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('إجمالي الأقسام', 'Total Categories')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {scopedCategories.length}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-muted border border-border/70 flex items-center justify-center'>
-              <Tags className='size-5 text-foreground' />
-            </div>
-          </Card>
-
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('منتجات مصنّفة', 'Categorized Products')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {categorizedCount}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-[#3EEA85] flex items-center justify-center'>
-              <Package className='size-5' />
-            </div>
-          </Card>
-
-          <Card className='p-4 rounded-xl border-border/80 bg-card shadow-2xs flex items-center justify-between'>
-            <div>
-              <p className='text-xs text-muted-foreground font-medium'>
-                {t('منتجات بدون قسم', 'Uncategorized Products')}
-              </p>
-              <p className='text-2xl font-bold mt-1 font-mono text-foreground'>
-                {uncategorizedCount}
-              </p>
-            </div>
-            <div className='size-10 rounded-xl bg-muted border border-border/70 flex items-center justify-center'>
-              <Store className='size-5 text-muted-foreground' />
-            </div>
-          </Card>
         </div>
 
         {/* Search & Filter Toolbar */}
