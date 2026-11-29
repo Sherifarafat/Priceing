@@ -13,7 +13,9 @@ model User {
   username    String    @unique
   password    String
   name        String
-  role        String    @default("MERCHANT_STAFF") // SUPER_ADMIN | MERCHANT_MANAGER | MERCHANT_STAFF
+  role        String    @default("MERCHANT_STAFF") // SUPER_ADMIN | MERCHANT_MANAGER | MERCHANT_STAFF | CASHIER
+  pin         String?   @default("1234")
+  branchId    String?
   merchantId  String?
   merchant    Merchant? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
   status      String    @default("Active") // Active | Inactive | Suspended

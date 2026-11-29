@@ -277,7 +277,18 @@ export function POSTerminalView() {
 
   // Cashiers & Staff strictly for this merchant
   const merchantStaff: User[] = React.useMemo(() => {
-    const staffList = users.filter((u) => u.merchantId === activeMerchant.id)
+    const staffList = users
+      .filter((u) => {
+        const matchesMerchant = !u.merchantId || u.merchantId === activeMerchant.id
+        const isEligible =
+          u.role === 'CASHIER' || u.role === 'MERCHANT_STAFF' || u.role === 'MERCHANT_MANAGER'
+        return matchesMerchant && isEligible && u.status !== 'Inactive'
+      })
+      .map((u) => ({
+        ...u,
+        pin: u.pin || '1234',
+      }))
+
     if (staffList.length > 0) return staffList
 
     return [

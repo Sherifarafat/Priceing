@@ -1417,7 +1417,7 @@ export const useSaaSStore = create<SaaSState>()(
 
       createStaffUser: (dataOrName, maybeEmail, maybePermissions) => {
         const user = get().currentUser
-        const merchantId = user.merchantId || get().merchants[0]?.id || ''
+        let merchantId = user.merchantId || get().merchants[0]?.id || ''
         const id = `user-staff-${Date.now()}`
         const now = new Date().toISOString()
 
@@ -1461,6 +1461,7 @@ export const useSaaSStore = create<SaaSState>()(
           pin = dataOrName.pin || '1234'
           role = dataOrName.role || 'CASHIER'
           branchId = dataOrName.branchId || null
+          merchantId = (dataOrName as any).merchantId || merchantId
           if (dataOrName.permissions) perms = { ...perms, ...dataOrName.permissions }
         }
 
@@ -1486,6 +1487,7 @@ export const useSaaSStore = create<SaaSState>()(
             email,
             username,
             password,
+            pin,
             role,
             merchantId,
             branchId,
@@ -1495,7 +1497,9 @@ export const useSaaSStore = create<SaaSState>()(
           .then((saved) => {
             if (saved && saved.id) {
               set((state) => ({
-                users: state.users.map((u) => (u.id === id ? { ...u, id: saved.id } : u)),
+                users: state.users.map((u) =>
+                  u.id === id ? { ...u, id: saved.id, pin: (saved as any).pin || pin } : u
+                ),
               }))
             }
           })
@@ -2238,7 +2242,13 @@ export const useSaaSStore = create<SaaSState>()(
             serviceItems: sitems.length > 0 ? sitems : state.serviceItems,
             subServices: ssubs.length > 0 ? ssubs : state.subServices,
             productAddons: saddons.length > 0 ? saddons : state.productAddons,
-            users: users.length > 0 ? users : state.users,
+            users:
+              users.length > 0
+                ? users.map((u: any) => ({
+                    ...u,
+                    pin: u.pin || state.users.find((su) => su.id === u.id)?.pin || '1234',
+                  }))
+                : state.users,
             fees: fees.length > 0 ? fees : state.fees,
             offers: Array.isArray(offers) ? offers : (state.offers || []),
             invoices: invoices.length > 0 ? invoices : state.invoices,

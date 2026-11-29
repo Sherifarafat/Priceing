@@ -187,11 +187,10 @@ export function StaffManagementView() {
   const storeBranches = branches.filter((b) => b.merchantId === merchantId)
 
   // Users belonging to this merchant
-  const merchantUsers = users.filter(
-    (u) =>
-      u.merchantId === merchantId ||
-      (currentUser.role === 'SUPER_ADMIN' && !currentUser.merchantId)
-  )
+  const merchantUsers = users.filter((u) => {
+    if (currentUser.role === 'SUPER_ADMIN' && !currentUser.merchantId) return true
+    return !u.merchantId || u.merchantId === merchantId
+  })
 
   // Modals
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
@@ -330,8 +329,9 @@ export function StaffManagementView() {
       pin: pin.trim() || '1234',
       role,
       branchId: finalBranchId,
+      merchantId: merchantId || merchant?.id || merchants[0]?.id || null,
       permissions,
-    })
+    } as any)
 
     setIsCreateOpen(false)
     setCreatedUserSuccess(created)

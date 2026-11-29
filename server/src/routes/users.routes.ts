@@ -16,6 +16,8 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
         name: true,
         role: true,
         merchantId: true,
+        branchId: true,
+        pin: true,
         status: true,
         permissions: true,
         createdAt: true,
@@ -36,6 +38,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
       }
       return {
         ...u,
+        pin: u.pin || '1234',
         permissions: perms,
       }
     })
@@ -49,7 +52,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 // POST /api/users
 router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { name, email, username, password, role, merchantId, status, permissions } = req.body
+    const { name, email, username, password, pin, branchId, role, merchantId, status, permissions } = req.body
 
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' })
@@ -70,6 +73,21 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'User with this email or username already exists' })
     }
 
+    // Resolve target merchant gracefully to avoid foreign key errors
+    let targetMerchantId = merchantId
+    if (targetMerchantId) {
+      const merchantExists = await prisma.merchant.findUnique({
+        where: { id: targetMerchantId },
+      })
+      if (!merchantExists) {
+        const firstMerchant = await prisma.merchant.findFirst()
+        targetMerchantId = firstMerchant ? firstMerchant.id : null
+      }
+    } else {
+      const firstMerchant = await prisma.merchant.findFirst()
+      targetMerchantId = firstMerchant ? firstMerchant.id : null
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10)
 
     const newUser = await prisma.user.create({
@@ -78,8 +96,10 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
         username: cleanUsername,
         password: hashedPassword,
         name: displayName,
-        role: role || 'MERCHANT_STAFF',
-        merchantId: merchantId || null,
+        role: role || 'CASHIER',
+        pin: pin ? String(pin).trim() : '1234',
+        branchId: branchId || null,
+        merchantId: targetMerchantId || null,
         status: status || 'Active',
         permissions: permissions ? JSON.stringify(permissions) : null,
       },
@@ -90,6 +110,8 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
         name: true,
         role: true,
         merchantId: true,
+        branchId: true,
+        pin: true,
         status: true,
         permissions: true,
         createdAt: true,
@@ -107,13 +129,15 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
 router.put('/:id', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params
-    const { name, email, username, password, role, merchantId, status, permissions } = req.body
+    const { name, email, username, password, pin, branchId, role, merchantId, status, permissions } = req.body
 
     const updateData: any = {}
     if (name) updateData.name = name.trim()
     if (email) updateData.email = email.trim().toLowerCase()
     if (username) updateData.username = username.trim().toLowerCase()
     if (role) updateData.role = role
+    if (pin !== undefined) updateData.pin = String(pin).trim()
+    if (branchId !== undefined) updateData.branchId = branchId || null
     if (merchantId !== undefined) updateData.merchantId = merchantId || null
     if (status) updateData.status = status
     if (permissions !== undefined) {
@@ -133,6 +157,8 @@ router.put('/:id', authenticate, async (req: AuthRequest, res: Response) => {
         name: true,
         role: true,
         merchantId: true,
+        branchId: true,
+        pin: true,
         status: true,
         permissions: true,
         createdAt: true,
