@@ -32,7 +32,6 @@ import { CustomizedInvoiceView } from '@/features/invoices/components/customized
 import { useDirection } from '@/context/direction-provider'
 import { api } from '@/lib/api-client'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
-import { preparePaymentVoice, speakPaymentSuccess } from '@/lib/voice-alert'
 import type { Merchant, Branch, User, Invoice, InvoiceTemplate } from '@/types/saas'
 import type { POSCartItem, PaymentMethod, SinglePaymentMethod, SplitPaymentEntry } from '../types'
 import { toast } from 'sonner'
@@ -54,9 +53,6 @@ interface PosCheckoutModalProps {
   ) => Promise<Invoice | null>
   onNewOrder: () => void
 }
-
-// ── Instapay Overlay States
-type InstapayStep = 'idle' | 'animating' | 'qr' | 'success'
 
 export function PosCheckoutModal({
   isOpen,
@@ -81,15 +77,11 @@ export function PosCheckoutModal({
   const [isGiftReceipt, setIsGiftReceipt] = React.useState<boolean>(false)
   const [isProcessing, setIsProcessing] = React.useState<boolean>(false)
   const [completedInvoice, setCompletedInvoice] = React.useState<Invoice | null>(null)
-  const [instapayStep, setInstapayStep] = React.useState<InstapayStep>('idle')
   const [copiedLink, setCopiedLink] = React.useState<boolean>(false)
   const [customerPhone, setCustomerPhone] = React.useState<string>('')
   const [waStatus, setWaStatus] = React.useState<'disconnected' | 'connecting' | 'qr' | 'connected'>('disconnected')
   const [isSendingWa, setIsSendingWa] = React.useState(false)
   const [waSentTo, setWaSentTo] = React.useState<string | null>(null)
-
-  // Merchant feature flag for Instapay animated QR & voice flow
-  const isInstapayAnimationEnabled = merchant.features?.instapayAnimation !== false
 
   // Fetch WhatsApp status when modal opens
   React.useEffect(() => {
@@ -113,17 +105,6 @@ export function PosCheckoutModal({
   const taxAmount = taxableAmount * vatRate
   const grandTotal = taxableAmount + taxAmount
 
-  const instapayTimersRef = React.useRef<number[]>([])
-
-  const clearInstapayTimers = React.useCallback(() => {
-    instapayTimersRef.current.forEach((id) => window.clearTimeout(id))
-    instapayTimersRef.current = []
-  }, [])
-
-  React.useEffect(() => {
-    return () => clearInstapayTimers()
-  }, [clearInstapayTimers])
-
   const buildDefaultSplits = React.useCallback((total: number): SplitPaymentEntry[] => {
     const firstHalf = Math.round((total / 2) * 100) / 100
     const secondHalf = Math.max(0, Math.round((total - firstHalf) * 100) / 100)
@@ -136,7 +117,6 @@ export function PosCheckoutModal({
   // Set default tendered to exact total when modal opens
   React.useEffect(() => {
     if (isOpen) {
-      clearInstapayTimers()
       setTenderedAmount(grandTotal.toFixed(2))
       setReferenceNumber('')
       setIsSplitMode(false)
@@ -144,13 +124,10 @@ export function PosCheckoutModal({
       setIsGiftReceipt(false)
       setCompletedInvoice(null)
       setIsProcessing(false)
-      setInstapayStep('idle')
       setCustomerPhone('')
       setWaSentTo(null)
-    } else {
-      clearInstapayTimers()
     }
-  }, [isOpen, grandTotal, clearInstapayTimers, buildDefaultSplits])
+  }, [isOpen, grandTotal, buildDefaultSplits])
 
   const numericTendered = parseFloat(tenderedAmount) || 0
   const changeDue = Math.max(0, numericTendered - grandTotal)
@@ -244,44 +221,6 @@ export function PosCheckoutModal({
       paymentMethod === 'CARD' || paymentMethod === 'QR' || paymentMethod === 'INSTAPAY'
         ? referenceNumber.trim() || undefined
         : undefined
-
-    // Instapay: show in-modal animated flow only when enabled for this merchant
-    if (paymentMethod === 'INSTAPAY' && isInstapayAnimationEnabled) {
-      clearInstapayTimers()
-      // Preload & unlock Arabic voice audio inside the user click gesture
-      preparePaymentVoice('تم الدفع بنجاح', 'ar')
-      setInstapayStep('animating')
-
-      // After 2.5s animation → show QR
-      const t1 = window.setTimeout(() => {
-        setInstapayStep('qr')
-
-        // After 2.5s QR → success + voice confirmation + generate invoice
-        const t2 = window.setTimeout(async () => {
-          setInstapayStep('success')
-          speakPaymentSuccess('تم الدفع بنجاح', 'ar')
-
-          setIsProcessing(true)
-          try {
-            const inv = await onCompleteSale('INSTAPAY', grandTotal, trimmedRef)
-            if (inv) {
-              setCompletedInvoice(inv)
-            }
-          } catch (e) {
-            console.error('Invoice creation error:', e)
-          } finally {
-            setIsProcessing(false)
-            const t3 = window.setTimeout(() => {
-              setInstapayStep('idle')
-            }, 1700)
-            instapayTimersRef.current.push(t3)
-          }
-        }, 2500)
-        instapayTimersRef.current.push(t2)
-      }, 2500)
-      instapayTimersRef.current.push(t1)
-      return
-    }
 
     setIsProcessing(true)
     try {
@@ -388,106 +327,6 @@ export function PosCheckoutModal({
     }
   }
 
-  // ── Instapay Modal Content (Same size as checkout view, project green #00d632)
-  const renderInstapayContent = () => {
-    return (
-      <div className='flex flex-col items-center justify-center py-4 min-h-[380px] text-center select-none'>
-        {instapayStep === 'animating' && (
-          <div className='flex flex-col items-center gap-5 my-auto animate-fadeIn'>
-            <div
-              className='relative flex items-center justify-center rounded-full border-4 border-[#061006] bg-black/5 shadow-inner'
-              style={{
-                width: 170,
-                height: 170,
-                animation: 'instapayPulse 2.5s ease-in-out infinite',
-              }}
-            >
-              <span className='text-3xl font-black text-[#061006] font-mono'>
-                E£ {grandTotal.toFixed(2)}
-              </span>
-            </div>
-            <div className='space-y-1.5'>
-              <p className='text-[#061006] font-black text-lg animate-pulse'>
-                {isAr ? 'في انتظار إتمام الدفع عبر Instapay...' : 'Waiting for Instapay payment...'}
-              </p>
-              <p className='text-[#061006]/75 text-xs font-bold'>
-                {isAr
-                  ? 'يتم التحقق من العملية وتأكيد المعاملة آلياً'
-                  : 'Verifying and confirming transaction automatically'}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {instapayStep === 'qr' && (
-          <div className='flex flex-col items-center gap-3.5 my-auto animate-fadeIn'>
-            <p className='text-[#061006] font-black text-base'>
-              {isAr ? 'امسح الكود للدفع عبر تطبيق Instapay' : 'Scan QR to pay via Instapay'}
-            </p>
-            <div className='bg-white p-3 rounded-2xl shadow-md border-2 border-[#061006]'>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=instapay:${grandTotal.toFixed(2)}`}
-                alt='Instapay QR'
-                className='size-44'
-              />
-            </div>
-            <div className='bg-[#061006] text-white px-5 py-1.5 rounded-full font-mono font-black text-lg shadow-xs' dir='ltr'>
-              E£ {grandTotal.toFixed(2)}
-            </div>
-          </div>
-        )}
-
-        {instapayStep === 'success' && (
-          <div className='flex flex-col items-center gap-4 my-auto animate-fadeIn'>
-            <div
-              className='size-24 rounded-full bg-[#061006] text-[#00d632] flex items-center justify-center shadow-lg'
-              style={{ animation: 'fadeInScale 0.4s ease-out' }}
-            >
-              <CheckCircle2 className='size-14 text-[#00d632]' />
-            </div>
-            <div className='space-y-1'>
-              <p className='text-[#061006] font-black text-2xl'>
-                {isAr ? 'تم استلام الدفع بنجاح!' : 'Payment Received!'}
-              </p>
-              <p className='text-[#061006] font-black text-lg font-mono' dir='ltr'>
-                E£ {grandTotal.toFixed(2)}
-              </p>
-            </div>
-            <p className='text-[#061006]/80 text-xs font-bold'>
-              {isAr ? 'جاري تجهيز الفاتورة والإيصال...' : 'Preparing invoice & receipt...'}
-            </p>
-          </div>
-        )}
-
-        {instapayStep !== 'success' && (
-          <button
-            type='button'
-            onClick={() => {
-              clearInstapayTimers()
-              setInstapayStep('idle')
-              setIsProcessing(false)
-            }}
-            className='mt-3 text-xs font-bold text-[#061006]/75 hover:text-[#061006] hover:underline cursor-pointer'
-          >
-            {isAr ? 'إلغاء والعودة للدفع' : 'Cancel & Back to Payment'}
-          </button>
-        )}
-
-        <style>{`
-          @keyframes instapayPulse {
-            0%   { transform: scale(0.94); opacity: 0.85; }
-            50%  { transform: scale(1.04); opacity: 1; }
-            100% { transform: scale(0.94); opacity: 0.85; }
-          }
-          @keyframes fadeInScale {
-            0%   { transform: scale(0.4); opacity: 0; }
-            100% { transform: scale(1);   opacity: 1; }
-          }
-        `}</style>
-      </div>
-    )
-  }
-
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && !completedInvoice && onClose()}>
@@ -496,14 +335,10 @@ export function PosCheckoutModal({
           className={`rounded-[22px] shadow-2xl transition-all duration-300 w-full overflow-hidden ${
             completedInvoice
               ? 'sm:max-w-[700px] max-h-[88vh] p-4 flex flex-col bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-neutral-100'
-              : instapayStep !== 'idle'
-              ? 'p-6 sm:max-w-lg bg-[#00d632] border-none text-[#061006]'
               : 'p-6 sm:max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-neutral-100'
           }`}
         >
-          {instapayStep !== 'idle' ? (
-            renderInstapayContent()
-          ) : !completedInvoice ? (
+          {!completedInvoice ? (
             <>
               <DialogHeader className='text-start space-y-1.5'>
                 <DialogTitle className='text-base font-extrabold text-[#101410] dark:text-neutral-200'>
@@ -842,22 +677,6 @@ export function PosCheckoutModal({
                             className='ps-9 h-11 text-sm font-mono font-bold rounded-[10px] bg-white dark:bg-[#1E1F20] border-[#e8ece8] dark:border-neutral-800 text-[#101410] dark:text-white focus-visible:border-[#101410] dark:focus-visible:border-neutral-400 shadow-2xs'
                           />
                         </div>
-                      </div>
-                    )}
-
-                    {/* Instapay animated flow info panel (only when merchant feature flag is enabled) */}
-                    {paymentMethod === 'INSTAPAY' && isInstapayAnimationEnabled && (
-                      <div className='bg-[#f2f5f2] dark:bg-[#242628] border border-[#e8ece8] dark:border-neutral-700 rounded-[14px] p-4 text-center space-y-2'>
-                        <Zap className='size-8 text-[#101410] dark:text-white mx-auto' />
-                        <p className='text-[#101410] dark:text-white font-black text-sm'>
-                          {isAr ? 'الدفع عبر Instapay' : 'Pay via Instapay'}
-                        </p>
-                        <p className='text-[#59635a] dark:text-neutral-300 text-[11px]'>
-                          {isAr ? 'سيظهر QR Code للعميل لإتمام الدفع البالغ ' : 'A QR code will appear for the customer to pay '}
-                          <span className='text-[#101410] dark:text-white font-mono font-black' dir='ltr'>
-                            E£ {grandTotal.toFixed(2)}
-                          </span>
-                        </p>
                       </div>
                     )}
                   </>

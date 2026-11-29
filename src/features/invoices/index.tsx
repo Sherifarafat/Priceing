@@ -3,7 +3,6 @@ import {
   FileText,
   Plus,
   Search,
-  Printer,
   Eye,
   Trash2,
   QrCode,
@@ -61,6 +60,7 @@ import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 import { api } from '@/lib/api-client'
 import { PosReturnModal } from '@/features/pos/components/pos-return-modal'
+import { InvoiceDetailsSideSheet } from './components/invoice-details-side-sheet'
 import { Invoice, InvoiceStatus, InvoicePaymentMethod, ReturnPolicy } from '@/types/saas'
 import { toast } from 'sonner'
 
@@ -1036,157 +1036,15 @@ export function InvoicesView() {
         </DialogContent>
       </Dialog>
 
-      {/* View & Print Invoice Modal */}
-      <Dialog open={!!viewingInvoice} onOpenChange={(open) => !open && setViewingInvoice(null)}>
-        <DialogContent className='sm:max-w-xl max-h-[90vh] overflow-y-auto p-0'>
-          {viewingInvoice && (
-            <div>
-              {/* Top Print Action Bar */}
-              <div className='p-3 bg-muted/40 border-b flex items-center justify-between'>
-                <div className='font-mono font-bold text-xs'>
-                  {viewingInvoice.invoiceNumber}
-                </div>
-                <div className='flex items-center gap-2'>
-                  <Button size='sm' onClick={handlePrint} className='gap-1.5 h-8'>
-                    <Printer className='size-3.5' /> Print / Save PDF
-                  </Button>
-                </div>
-              </div>
-
-              {/* Printable Invoice Container */}
-              <div
-                className='p-6 sm:p-8 bg-white text-zinc-900 text-xs'
-                style={{
-                  borderTop: `6px solid ${invoiceTemplate?.primaryColor || '#4F46E5'}`,
-                }}
-              >
-                {/* Header */}
-                <div className='flex items-start justify-between border-b pb-4 border-zinc-200'>
-                  <div>
-                    {invoiceTemplate?.showLogo && (invoiceTemplate?.logoUrl || viewingInvoice.merchant?.logo) && (
-                      <img
-                        src={invoiceTemplate?.logoUrl || viewingInvoice.merchant?.logo || ''}
-                        alt='Logo'
-                        className='size-12 object-contain mb-2'
-                      />
-                    )}
-                    <h3
-                      className='text-base font-bold'
-                      style={{ color: invoiceTemplate?.primaryColor || '#4F46E5' }}
-                    >
-                      {invoiceTemplate?.businessName || viewingInvoice.merchant?.name || 'Store'}
-                    </h3>
-                    {invoiceTemplate?.showBranchInfo && viewingInvoice.branch && (
-                      <p className='text-zinc-500 text-[11px]'>
-                        {viewingInvoice.branch.name} • {viewingInvoice.branch.address || 'Cairo'}
-                      </p>
-                    )}
-                    {invoiceTemplate?.taxNumber && (
-                      <p className='text-[10px] text-zinc-500 font-mono'>
-                        Tax ID: {invoiceTemplate.taxNumber}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className='text-right'>
-                    <div
-                      className='inline-block px-2.5 py-0.5 rounded font-mono font-bold text-xs text-white'
-                      style={{ backgroundColor: invoiceTemplate?.primaryColor || '#4F46E5' }}
-                    >
-                      TAX INVOICE
-                    </div>
-                    <p className='font-mono font-bold text-xs mt-1'>
-                      #{viewingInvoice.invoiceNumber}
-                    </p>
-                    <p className='text-[10px] text-zinc-500'>
-                      Date: {new Date(viewingInvoice.issuedAt).toLocaleDateString('en-GB')}
-                    </p>
-                    <Badge variant='outline' className='text-[9px] mt-1 bg-emerald-50 text-emerald-700'>
-                      {viewingInvoice.status} ({viewingInvoice.paymentMethod})
-                    </Badge>
-                  </div>
-                </div>
-
-                {/* Customer Details */}
-                <div className='my-3 p-2.5 bg-zinc-50 rounded border border-zinc-200 text-[11px] flex justify-between'>
-                  <div>
-                    <span className='text-zinc-500'>Billed To: </span>
-                    <span className='font-bold'>{viewingInvoice.customerName || 'Walk-in Customer'}</span>
-                    {viewingInvoice.customerPhone && (
-                      <span className='text-zinc-500 ml-2'>• {viewingInvoice.customerPhone}</span>
-                    )}
-                  </div>
-                  {viewingInvoice.customerTaxNo && (
-                    <span className='font-mono text-zinc-500'>Tax: {viewingInvoice.customerTaxNo}</span>
-                  )}
-                </div>
-
-                {/* Items */}
-                <table className='w-full my-3 border-collapse text-left'>
-                  <thead>
-                    <tr
-                      className='border-b border-zinc-300 font-bold text-[11px]'
-                      style={{ color: invoiceTemplate?.primaryColor || '#4F46E5' }}
-                    >
-                      <th className='py-1.5'>Item</th>
-                      <th className='py-1.5 text-center'>Qty</th>
-                      <th className='py-1.5 text-right'>Unit Price</th>
-                      <th className='py-1.5 text-right'>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className='divide-y divide-zinc-100 text-[11px] text-zinc-700'>
-                    {(viewingInvoice.items || []).map((it) => (
-                      <tr key={it.id}>
-                        <td className='py-1.5 font-medium'>{it.productName}</td>
-                        <td className='py-1.5 text-center font-mono'>{it.quantity}</td>
-                        <td className='py-1.5 text-right font-mono'>{it.unitPrice.toFixed(2)}</td>
-                        <td className='py-1.5 text-right font-mono font-bold'>{it.totalPrice.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Totals */}
-                <div className='border-t border-zinc-200 pt-3 flex flex-col items-end space-y-1 text-[11px]'>
-                  <div className='flex justify-between w-48 text-zinc-600'>
-                    <span>Subtotal:</span>
-                    <span className='font-mono'>{viewingInvoice.subtotal.toFixed(2)} EGP</span>
-                  </div>
-                  {viewingInvoice.feesTotal > 0 && (
-                    <div className='flex justify-between w-48 text-zinc-600'>
-                      <span>Fees & Taxes:</span>
-                      <span className='font-mono'>+{viewingInvoice.feesTotal.toFixed(2)} EGP</span>
-                    </div>
-                  )}
-                  <div
-                    className='flex justify-between w-48 pt-1.5 border-t border-zinc-300 font-bold text-xs'
-                    style={{ color: invoiceTemplate?.primaryColor || '#4F46E5' }}
-                  >
-                    <span>Grand Total:</span>
-                    <span className='font-mono text-sm'>{viewingInvoice.grandTotal.toFixed(2)} EGP</span>
-                  </div>
-                </div>
-
-                {/* Footer with QR */}
-                <div className='mt-6 pt-3 border-t border-dashed border-zinc-300 flex items-center justify-between text-zinc-500 text-[10px]'>
-                  <p className='max-w-xs'>
-                    {invoiceTemplate?.footerNotice ||
-                      'Thank you for your business! Goods once sold can be returned or exchanged within 14 days with original receipt.'}
-                  </p>
-                  {invoiceTemplate?.showQrCode !== false && (
-                    <div className='flex flex-col items-center'>
-                      <div className='size-12 bg-zinc-100 border rounded flex items-center justify-center'>
-                        <QrCode className='size-10 text-zinc-800' />
-                      </div>
-                      <span className='text-[8px] text-zinc-400 font-mono'>Verify E-Invoice</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* Invoice Details Side Sheet (slides from right with system theme) */}
+      <InvoiceDetailsSideSheet
+        invoice={viewingInvoice}
+        isOpen={!!viewingInvoice}
+        onClose={() => setViewingInvoice(null)}
+        template={invoiceTemplate}
+        onPrint={handlePrint}
+        onReturn={(inv) => setReturningInvoice(inv)}
+      />
 
       {/* Delete Invoice Dialog */}
       <Dialog open={!!deletingInvoice} onOpenChange={(open) => !open && setDeletingInvoice(null)}>
