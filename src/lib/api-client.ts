@@ -113,7 +113,7 @@ export const api = {
       if (params?.merchantId) query.append('merchantId', params.merchantId)
       return request<Category[]>(`/categories?${query.toString()}`)
     },
-    create: (data: { name: string; branchId?: string | null }) =>
+    create: (data: { name: string; branchId?: string | null; merchantId?: string }) =>
       request<Category>('/categories', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: { name?: string; branchId?: string | null }) =>
       request<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),

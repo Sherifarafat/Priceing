@@ -9,7 +9,6 @@ import {
   Trash2,
   Package,
   ArrowRight,
-  CheckCircle2,
   Loader2,
   XCircle,
   Eye,
@@ -61,7 +60,7 @@ function computeDiscountedPrice(
 }
 
 export function OffersView() {
-  const { isAr, dir, t } = useLang()
+  const { dir, t } = useLang()
   const {
     currentUser,
     merchants,

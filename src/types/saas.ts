@@ -342,7 +342,7 @@ export interface AuditLog {
   actorUserId: string
   actorEmail: string
   actionType: string // e.g. 'PRODUCT_CREATED', 'PRICE_CHANGED', 'QR_REGENERATED'
-  entityType: 'Merchant' | 'Branch' | 'Product' | 'Category' | 'User' | 'Excel' | 'MerchantType' | 'Currency' | 'Role'
+  entityType: 'Merchant' | 'Branch' | 'Product' | 'Category' | 'User' | 'Excel' | 'MerchantType' | 'Currency' | 'Role' | 'Offer'
   entityId: string
   oldValues?: Record<string, unknown> | null
   newValues?: Record<string, unknown> | null

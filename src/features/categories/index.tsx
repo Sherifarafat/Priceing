@@ -7,7 +7,6 @@ import {
   Package,
   AlertTriangle,
   Search,
-  Store,
   XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'

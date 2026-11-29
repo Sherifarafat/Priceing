@@ -280,8 +280,8 @@ export function AIChatView() {
 
   const messagesEndRef = React.useRef<HTMLDivElement>(null)
 
-  const activeMerchantParam =
-    isSuperAdmin && scopeMerchantId === 'all' ? undefined : scopeMerchantId || currentUser.merchantId
+  const activeMerchantParam: string | undefined =
+    (isSuperAdmin && scopeMerchantId === 'all' ? undefined : scopeMerchantId || currentUser.merchantId) || undefined
 
   // Fetch AI config + live DB summary whenever scope changes
   React.useEffect(() => {

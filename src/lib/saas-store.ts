@@ -1965,7 +1965,7 @@ export const useSaaSStore = create<SaaSState>()(
           actionType: 'OFFER_CREATED',
           entityType: 'Offer',
           entityId: tempId,
-          newValues: newOffer,
+          newValues: newOffer as unknown as Record<string, unknown>,
           createdAt: now,
         }
 

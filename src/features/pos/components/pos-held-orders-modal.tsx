@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { PauseCircle, Play, Trash2, Clock, ShoppingBag, StickyNote } from 'lucide-react'
 import {
   Dialog,

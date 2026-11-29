@@ -495,7 +495,10 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
           if (res.ok) {
             const liveProd: Product = await res.json()
             if (liveProd && liveProd.id) {
-              found = liveProd
+              found = {
+                ...liveProd,
+                activeOffer: liveProd.activeOffer ?? null,
+              }
               setLiveProducts((prev) =>
                 prev.some((p) => p.id === liveProd.id) ? prev : [liveProd, ...prev]
               )

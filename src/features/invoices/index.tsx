@@ -8,7 +8,6 @@ import {
   Trash2,
   QrCode,
   DollarSign,
-  Receipt,
   CheckCircle2,
   Clock,
   ArrowLeftRight,
