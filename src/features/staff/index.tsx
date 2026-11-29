@@ -7,12 +7,21 @@ import {
   Check,
   X,
   CreditCard,
-  UserCheck,
   Copy,
   LogIn,
   Store,
   Layers,
-  Sparkles,
+  ShoppingBag,
+  Building2,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  ChevronUp,
+  User as UserIcon,
+  Lock,
+  ShieldCheck,
+  CheckCircle2,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -36,6 +45,7 @@ import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useAuthStore } from '@/stores/auth-store'
+import { useLang } from '@/lib/i18n'
 import { User, UserRole, StaffPermissionKey } from '@/types/saas'
 
 interface StaffPermItem {
@@ -158,6 +168,7 @@ const ALL_STAFF_PERMISSIONS: StaffPermItem[] = [
 ]
 
 export function StaffManagementView() {
+  const { isAr, dir, t } = useLang()
   const navigate = useNavigate()
   const { auth } = useAuthStore()
   const {
@@ -197,6 +208,8 @@ export function StaffManagementView() {
   const [pin, setPin] = React.useState('1234')
   const [role, setRole] = React.useState<UserRole>('CASHIER')
   const [selectedBranchId, setSelectedBranchId] = React.useState<string>('all')
+  const [showAdvancedPerms, setShowAdvancedPerms] = React.useState(false)
+  const [showPassword, setShowPassword] = React.useState(false)
   const [permissions, setPermissions] = React.useState<Record<StaffPermissionKey, boolean>>({
     'dashboard.view': false,
     'branches.view': false,
@@ -217,6 +230,13 @@ export function StaffManagementView() {
     'reports.view': false,
   })
   const [error, setError] = React.useState<string | null>(null)
+
+  // Generate random 4-digit PIN
+  const generateRandomPin = () => {
+    const random = Math.floor(1000 + Math.random() * 9000).toString()
+    setPin(random)
+    toast.info(isAr ? `تم توليد PIN جديد: ${random}` : `Generated new PIN: ${random}`)
+  }
 
   // Apply Role Preset Defaults
   const applyRolePreset = (newRole: UserRole) => {
@@ -269,42 +289,42 @@ export function StaffManagementView() {
     setEmail('')
     setUsername('')
     setPassword('123456')
-    setPin('1234')
+    setPin(Math.floor(1000 + Math.random() * 9000).toString())
     setSelectedBranchId(storeBranches[0]?.id || 'all')
     applyRolePreset('CASHIER')
+    setShowAdvancedPerms(false)
+    setShowPassword(false)
     setError(null)
     setIsCreateOpen(true)
-  }
-
-  const handleEmailChange = (val: string) => {
-    setEmail(val)
-    if (!username || username === email.split('@')[0]) {
-      const generated = val.split('@')[0]?.toLowerCase().replace(/[^a-z0-9]/g, '') || ''
-      setUsername(generated)
-    }
   }
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim()) {
-      setError('Staff Full Name is required.')
-      return
-    }
-    if (!email.trim()) {
-      setError('Email address is required.')
+      setError(isAr ? 'يرجى إدخال اسم الكاشير أو الموظف.' : 'Staff Full Name is required.')
       return
     }
 
+    const cleanSlug = name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 10)
+
     const finalUsername =
       username.trim() ||
-      email.split('@')[0]?.toLowerCase().replace(/[^a-z0-9]/g, '') ||
-      `user_${Date.now().toString().slice(-4)}`
+      cleanSlug ||
+      `cashier_${Date.now().toString().slice(-4)}`
+
+    const finalEmail =
+      email.trim() ||
+      `${finalUsername}@store.local`
 
     const finalBranchId = selectedBranchId === 'all' ? null : selectedBranchId
 
     const created = createStaffUser({
       name: name.trim(),
-      email: email.trim(),
+      email: finalEmail,
       username: finalUsername,
       password: password.trim() || '123456',
       pin: pin.trim() || '1234',
@@ -315,7 +335,11 @@ export function StaffManagementView() {
 
     setIsCreateOpen(false)
     setCreatedUserSuccess(created)
-    toast.success(`Account for "${created.name}" created successfully!`)
+    toast.success(
+      isAr
+        ? `تم إنشاء حساب "${created.name}" بنجاح!`
+        : `Account for "${created.name}" created successfully!`
+    )
   }
 
   const handleTogglePerm = (user: User, key: StaffPermissionKey) => {
@@ -346,7 +370,7 @@ export function StaffManagementView() {
     toast.success(`Switched account to ${targetUser.name} (${targetUser.role})`)
 
     if (targetUser.role === 'CASHIER') {
-      navigate({ to: '/invoices' })
+      navigate({ to: '/pos' })
     } else {
       navigate({ to: '/dashboard' })
     }
@@ -354,7 +378,7 @@ export function StaffManagementView() {
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text)
-    toast.success(`${label} copied to clipboard!`)
+    toast.success(isAr ? `تم نسخ ${label} إلى الحافظة!` : `${label} copied to clipboard!`)
   }
 
   // Group permissions by category
@@ -364,7 +388,7 @@ export function StaffManagementView() {
     <>
       <Header>
         <div className='flex items-center gap-2'>
-          <h1 className='font-semibold text-sm'>Team & Cashiers</h1>
+          <h1 className='font-semibold text-sm'>{t('فريق العمل والكاشير', 'Team & Cashiers')}</h1>
           <Badge variant='outline' className='text-xs'>
             {merchant?.name || 'Store'}
           </Badge>
@@ -376,26 +400,36 @@ export function StaffManagementView() {
         </div>
       </Header>
 
-      <Main className='flex flex-1 flex-col gap-5 p-4 md:p-6'>
+      <Main className='flex flex-1 flex-col gap-5 p-4 md:p-6' dir={dir}>
         <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-4'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>Cashiers & Staff Management</h2>
-            <p className='text-xs text-muted-foreground'>
-              Add cashiers, store supervisors, and customize granular permissions. Each user logs in and only sees their assigned view.
+            <h2 className='text-2xl font-black tracking-tight'>{t('إدارة الكاشير وفريق العمل', 'Cashiers & Staff Management')}</h2>
+            <p className='text-xs text-muted-foreground mt-0.5'>
+              {t(
+                'إضافة كاشير لنقاط البيع ومشرفين لإدارة المتجر مع تخصيص الصلاحيات بدقة لكل حساب.',
+                'Add cashiers, store supervisors, and customize granular permissions. Each user logs in and only sees their assigned view.'
+              )}
             </p>
           </div>
-          <Button size='sm' onClick={openCreate} className='bg-[#3EEA85] text-black hover:bg-[#3EEA85]/90 font-bold'>
-            <Plus className='mr-1.5 size-4' />
-            Add Cashier or Staff
+          <Button
+            size='sm'
+            onClick={openCreate}
+            className='bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-xl h-10 px-4 gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer'
+          >
+            <Plus className='size-4' />
+            {t('إضافة كاشير أو موظف', 'Add Cashier or Staff')}
           </Button>
         </div>
 
         {/* Staff Members List */}
         <div className='grid gap-4'>
           {merchantUsers.length === 0 ? (
-            <Card>
+            <Card className='rounded-2xl border-border/80'>
               <CardContent className='p-8 text-center text-muted-foreground text-xs'>
-                No team members found for this store. Click &quot;Add Cashier or Staff&quot; to create your first cashier account.
+                {t(
+                  'لا يوجد موظفين مسجلين حالياً لهذا المتجر. اضغط على «إضافة كاشير أو موظف» لإنشاء أول حساب.',
+                  'No team members found for this store. Click "Add Cashier or Staff" to create your first cashier account.'
+                )}
               </CardContent>
             </Card>
           ) : (
@@ -551,238 +585,391 @@ export function StaffManagementView() {
 
       {/* Add Cashier / Staff Dialog */}
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent className='max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6'>
+        <DialogContent
+          className='max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl p-0 border border-border/70 shadow-2xl bg-background'
+          dir={dir}
+        >
           <form onSubmit={handleCreate}>
-            <DialogHeader>
-              <DialogTitle className='text-lg font-bold flex items-center gap-2'>
-                <UserCheck className='size-5 text-primary' /> Add New Cashier or Staff Member
-              </DialogTitle>
-              <DialogDescription className='text-xs'>
-                Create login credentials for your store team and specify their access role and branch assignment.
-              </DialogDescription>
-            </DialogHeader>
-
-            {error && (
-              <div className='p-3 my-3 text-xs text-destructive rounded-xl bg-destructive/10 border border-destructive/20'>
-                {error}
+            {/* Modal Header */}
+            <div className='p-6 pb-4 border-b border-border/60 bg-muted/20'>
+              <div className='flex items-center gap-3'>
+                <div className='size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20'>
+                  {role === 'CASHIER' ? (
+                    <ShoppingBag className='size-5 text-emerald-500' />
+                  ) : (
+                    <ShieldCheck className='size-5 text-primary' />
+                  )}
+                </div>
+                <div>
+                  <DialogTitle className='text-lg font-black text-foreground'>
+                    {role === 'CASHIER'
+                      ? t('إضافة كاشير جديد لنقطة البيع', 'Add New POS Cashier')
+                      : t('إضافة موظف جديد للمتجر', 'Add New Store Staff')}
+                  </DialogTitle>
+                  <DialogDescription className='text-xs text-muted-foreground mt-0.5'>
+                    {role === 'CASHIER'
+                      ? t(
+                          'تسجيل كاشير جديد بالرقم السري (PIN) للدخول الفوري لنقطة البيع وإجراء العمليات',
+                          'Register a new cashier with quick PIN access to the POS terminal'
+                        )
+                      : t(
+                          'إنشاء حساب موظف لإدارة المتجر والمنتجات والتقارير بصلاحيات مخصصة',
+                          'Create staff credentials to manage products and store operations'
+                        )}
+                  </DialogDescription>
+                </div>
               </div>
-            )}
+            </div>
 
-            <div className='space-y-5 my-4 text-xs'>
-              {/* 1. Account Role */}
+            <div className='p-6 space-y-4 text-xs'>
+              {error && (
+                <div className='p-3 text-xs text-destructive rounded-2xl bg-destructive/10 border border-destructive/20 flex items-center gap-2'>
+                  <X className='size-4 shrink-0' />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* 1. الدور الوظيفي (Role Selection) */}
               <div>
-                <label className='font-bold block mb-2 text-foreground text-xs uppercase tracking-wider'>
-                  1. Account Role *
+                <label className='font-bold block mb-2 text-foreground text-xs'>
+                  {t('نوع الحساب والوظيفة', 'Account Role & Type')}
                 </label>
-                <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+                <div className='grid grid-cols-2 gap-3'>
                   <button
                     type='button'
                     onClick={() => applyRolePreset('CASHIER')}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`relative p-3.5 rounded-2xl border text-start transition-all cursor-pointer flex flex-col justify-between ${
                       role === 'CASHIER'
-                        ? 'border-[#00d632] bg-[#e8f9ec] dark:bg-[#00d632]/10 ring-2 ring-[#00d632]'
-                        : 'border-border/80 bg-card hover:border-border'
+                        ? 'border-emerald-500 bg-emerald-500/10 dark:bg-emerald-500/15 ring-2 ring-emerald-500/50 shadow-sm'
+                        : 'border-border/80 bg-card hover:bg-muted/40 hover:border-border'
                     }`}
                   >
-                    <div className='flex items-center justify-between font-bold text-sm text-foreground'>
-                      <span>Cashier</span>
-                      {role === 'CASHIER' && <Check className='size-4 text-[#19832e]' />}
+                    <div>
+                      <div className='flex items-center justify-between mb-1.5'>
+                        <div className='flex items-center gap-2 font-black text-sm text-foreground'>
+                          <ShoppingBag className='size-4 text-emerald-500' />
+                          <span>{t('كاشير (POS)', 'Cashier (POS)')}</span>
+                        </div>
+                        {role === 'CASHIER' && (
+                          <span className='size-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]'>
+                            <Check className='size-3 stroke-[3]' />
+                          </span>
+                        )}
+                      </div>
+                      <p className='text-[11px] text-muted-foreground leading-snug'>
+                        {t(
+                          'نقطة البيع، مسح الباركود، وإصدار الفواتير والإيصالات بالـ PIN.',
+                          'POS checkout, barcode scanning, and instant PIN login.'
+                        )}
+                      </p>
                     </div>
-                    <p className='text-[11px] text-muted-foreground mt-1 leading-relaxed'>
-                      Dedicated to POS terminal, barcode scanning, checkout, and issuing receipts.
-                    </p>
+                    <Badge variant='outline' className='mt-2.5 self-start text-[9px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold'>
+                      {t('موصى به لنقاط البيع', 'Recommended for POS')}
+                    </Badge>
                   </button>
 
                   <button
                     type='button'
                     onClick={() => applyRolePreset('MERCHANT_STAFF')}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`relative p-3.5 rounded-2xl border text-start transition-all cursor-pointer flex flex-col justify-between ${
                       role === 'MERCHANT_STAFF'
-                        ? 'border-primary bg-primary/10 ring-2 ring-primary'
-                        : 'border-border/80 bg-card hover:border-border'
+                        ? 'border-primary bg-primary/10 ring-2 ring-primary/40 shadow-sm'
+                        : 'border-border/80 bg-card hover:bg-muted/40 hover:border-border'
                     }`}
                   >
-                    <div className='flex items-center justify-between font-bold text-sm text-foreground'>
-                      <span>Store Staff / Assistant</span>
-                      {role === 'MERCHANT_STAFF' && <Check className='size-4 text-primary' />}
+                    <div>
+                      <div className='flex items-center justify-between mb-1.5'>
+                        <div className='flex items-center gap-2 font-black text-sm text-foreground'>
+                          <ShieldCheck className='size-4 text-primary' />
+                          <span>{t('موظف إدارة / متجر', 'Store Staff')}</span>
+                        </div>
+                        {role === 'MERCHANT_STAFF' && (
+                          <span className='size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-[10px]'>
+                            <Check className='size-3 stroke-[3]' />
+                          </span>
+                        )}
+                      </div>
+                      <p className='text-[11px] text-muted-foreground leading-snug'>
+                        {t(
+                          'إدارة المنتجات والأسعار والتصنيفات ومتابعة التقارير التشغيلية.',
+                          'Manage catalog, inventory, pricing, and reports.'
+                        )}
+                      </p>
                     </div>
-                    <p className='text-[11px] text-muted-foreground mt-1 leading-relaxed'>
-                      Manages products catalog, inventory, categories, and operational reports.
-                    </p>
+                    <Badge variant='outline' className='mt-2.5 self-start text-[9px] border-border text-muted-foreground font-bold'>
+                      {t('إدارة العمليات', 'Operations')}
+                    </Badge>
                   </button>
                 </div>
               </div>
 
-              {/* 2. Personal Information */}
-              <div>
-                <label className='font-bold block mb-2 text-foreground text-xs uppercase tracking-wider'>
-                  2. Personal Information *
-                </label>
-                <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
-                  <div>
-                    <label className='font-semibold block mb-1 text-muted-foreground'>Full Name</label>
-                    <Input
-                      required
-                      placeholder='e.g. John Doe'
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className='text-xs h-9 rounded-xl'
-                    />
-                  </div>
-
-                  <div>
-                    <label className='font-semibold block mb-1 text-muted-foreground'>Email Address</label>
-                    <Input
-                      required
-                      type='email'
-                      placeholder='e.g. john@store.com'
-                      value={email}
-                      onChange={(e) => handleEmailChange(e.target.value)}
-                      className='text-xs h-9 rounded-xl'
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Credentials & Store Assignment */}
-              <div>
-                <label className='font-bold block mb-2 text-foreground text-xs uppercase tracking-wider'>
-                  3. Credentials & Store Assignment
-                </label>
-                <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
-                  <div>
-                    <label className='font-semibold block mb-1 text-muted-foreground'>Login Username</label>
-                    <Input
-                      placeholder='e.g. jdoe'
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className='text-xs h-9 rounded-xl font-mono'
-                    />
-                  </div>
-
-                  <div>
-                    <label className='font-semibold block mb-1 text-muted-foreground'>Initial Password</label>
-                    <Input
-                      type='text'
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className='text-xs h-9 rounded-xl font-mono'
-                    />
-                  </div>
-
-                  <div>
-                    <div className='flex items-center justify-between mb-1'>
-                      <label className='font-semibold text-muted-foreground'>POS Quick PIN</label>
-                      <span className='text-[10px] text-[#19832e] font-mono font-bold'>4-6 Digits</span>
+              {/* 2. بيانات الكاشير الأساسية (Profile & POS PIN) */}
+              <div className='p-4 rounded-2xl border border-border/80 bg-card space-y-3.5'>
+                <div className='grid grid-cols-1 sm:grid-cols-2 gap-3.5'>
+                  {/* Name */}
+                  <div className='sm:col-span-2'>
+                    <label className='font-bold block mb-1.5 text-foreground text-xs'>
+                      {role === 'CASHIER'
+                        ? t('اسم الكاشير بالكامل *', 'Cashier Full Name *')
+                        : t('اسم الموظف بالكامل *', 'Staff Full Name *')}
+                    </label>
+                    <div className='relative'>
+                      <UserIcon className='absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground' />
+                      <Input
+                        required
+                        placeholder={
+                          role === 'CASHIER'
+                            ? (isAr ? 'مثال: محمد أحمد' : 'e.g. Mohamed Ahmed')
+                            : (isAr ? 'مثال: كريم عادل' : 'e.g. Kareem Adel')
+                        }
+                        value={name}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setName(val)
+                          if (!username || username.startsWith('cashier_') || username.startsWith('user_')) {
+                            const slug = val
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]/g, '_')
+                              .slice(0, 12)
+                            if (slug) setUsername(slug)
+                          }
+                        }}
+                        className='ps-9 text-xs h-10 rounded-xl bg-background border-border/80 focus-visible:ring-primary font-medium'
+                      />
                     </div>
-                    <Input
-                      type='text'
-                      inputMode='numeric'
-                      maxLength={6}
-                      placeholder='1234'
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                      className='text-xs h-9 rounded-xl font-mono font-bold tracking-widest text-center border-[#00d632]/50 focus:border-[#00d632]'
-                    />
                   </div>
 
+                  {/* POS PIN */}
                   <div>
-                    <label className='font-semibold block mb-1 text-muted-foreground'>Assigned Branch</label>
+                    <div className='flex items-center justify-between mb-1.5'>
+                      <label className='font-bold text-foreground text-xs flex items-center gap-1.5'>
+                        <KeyRound className='size-3.5 text-emerald-500' />
+                        <span>{t('الرقم السري لنقطة البيع (PIN) *', 'POS Quick PIN *')}</span>
+                      </label>
+                      <button
+                        type='button'
+                        onClick={generateRandomPin}
+                        className='text-[10px] text-primary hover:underline flex items-center gap-1 cursor-pointer font-semibold'
+                        title={t('توليد رقم عشوائي', 'Generate Random PIN')}
+                      >
+                        <RefreshCw className='size-2.5' />
+                        {t('توليد جديد', 'New PIN')}
+                      </button>
+                    </div>
+                    <div className='relative'>
+                      <Input
+                        type='text'
+                        inputMode='numeric'
+                        maxLength={6}
+                        placeholder='1234'
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                        className='text-center text-sm tracking-[0.35em] font-mono font-black h-10 rounded-xl bg-emerald-500/5 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 focus-visible:ring-emerald-500'
+                      />
+                    </div>
+                    <p className='text-[10px] text-muted-foreground mt-1'>
+                      {t('رمز الدخول السريع (4-6 أرقام) من شاشة الكاشير.', '4-6 digits quick login on POS terminal.')}
+                    </p>
+                  </div>
+
+                  {/* Branch */}
+                  <div>
+                    <label className='font-bold block mb-1.5 text-foreground text-xs flex items-center gap-1.5'>
+                      <Building2 className='size-3.5 text-muted-foreground' />
+                      <span>{t('الفرع المخصص', 'Assigned Branch')}</span>
+                    </label>
                     <select
                       value={selectedBranchId}
                       onChange={(e) => setSelectedBranchId(e.target.value)}
-                      className='w-full rounded-xl border border-border/80 bg-background px-3 h-9 text-xs text-foreground font-medium'
+                      className='w-full rounded-xl border border-border/80 bg-background px-3 h-10 text-xs text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-primary'
                     >
-                      <option value='all'>All Branches</option>
+                      <option value='all'>{t('جميع الفروع', 'All Branches')}</option>
                       {storeBranches.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name}
                         </option>
                       ))}
                     </select>
+                    <p className='text-[10px] text-muted-foreground mt-1'>
+                      {t('يحدد الفواتير والوردية التابعة لهذا الكاشير.', 'Restricts sales & shifts to this branch.')}
+                    </p>
                   </div>
                 </div>
               </div>
 
-              {/* 4. Granular Permissions */}
-              <div className='pt-2'>
-                <div className='flex items-center justify-between mb-2'>
-                  <label className='font-bold text-foreground text-xs uppercase tracking-wider'>
-                    4. Granular Access Permissions
-                  </label>
-                  <div className='flex items-center gap-2'>
-                    <button
-                      type='button'
-                      onClick={() => {
-                        const allOn = { ...permissions }
-                        ALL_STAFF_PERMISSIONS.forEach((p) => {
-                          allOn[p.key] = true
-                        })
-                        setPermissions(allOn)
-                      }}
-                      className='text-[11px] text-primary hover:underline'
-                    >
-                      Enable All
-                    </button>
-                    <span className='text-muted-foreground'>•</span>
-                    <button
-                      type='button'
-                      onClick={() => {
-                        const allOff = { ...permissions }
-                        ALL_STAFF_PERMISSIONS.forEach((p) => {
-                          allOff[p.key] = false
-                        })
-                        setPermissions(allOff)
-                      }}
-                      className='text-[11px] text-muted-foreground hover:underline'
-                    >
-                      Clear All
-                    </button>
-                  </div>
+              {/* 3. بيانات الدخول الإضافية (Credentials: Username & Password) */}
+              <div className='p-4 rounded-2xl border border-border/80 bg-card/60 space-y-3'>
+                <div className='flex items-center justify-between'>
+                  <span className='font-bold text-xs text-foreground flex items-center gap-1.5'>
+                    <Lock className='size-3.5 text-muted-foreground' />
+                    {t('بيانات تسجيل الدخول (تلقائية)', 'Login Credentials (Auto-generated)')}
+                  </span>
+                  <span className='text-[10px] text-muted-foreground font-mono'>
+                    {username ? `@${username}` : ''}
+                  </span>
                 </div>
 
-                <div className='space-y-4 max-h-[300px] overflow-y-auto pr-1'>
-                  {categoriesList.map((cat) => {
-                    const catPerms = ALL_STAFF_PERMISSIONS.filter((p) => p.category === cat)
-                    return (
-                      <div key={cat} className='rounded-2xl border border-border/70 p-3 bg-muted/20'>
-                        <h5 className='font-bold text-[11px] uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5'>
-                          <Layers className='size-3 text-primary' /> {cat}
-                        </h5>
-                        <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
-                          {catPerms.map(({ key, label, desc }) => (
-                            <div
-                              key={key}
-                              className='flex items-center justify-between gap-2 p-2 rounded-xl border border-border/50 bg-card text-xs'
-                            >
-                              <div className='pr-2'>
-                                <p className='font-bold text-xs leading-none text-foreground'>{label}</p>
-                                <p className='text-[10px] text-muted-foreground mt-0.5 line-clamp-1'>{desc}</p>
-                              </div>
-                              <Switch
-                                checked={permissions[key] ?? false}
-                                onCheckedChange={(checked) =>
-                                  setPermissions((prev) => ({ ...prev, [key]: checked }))
-                                }
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )
-                  })}
+                <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+                  <div>
+                    <label className='text-[11px] font-semibold block mb-1 text-muted-foreground'>
+                      {t('اسم المستخدم', 'Username')}
+                    </label>
+                    <Input
+                      placeholder='e.g. mohamed_pos'
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className='text-xs h-9 rounded-xl font-mono bg-background'
+                    />
+                  </div>
+
+                  <div>
+                    <div className='flex items-center justify-between mb-1'>
+                      <label className='text-[11px] font-semibold text-muted-foreground'>
+                        {t('كلمة المرور', 'Password')}
+                      </label>
+                      <button
+                        type='button'
+                        onClick={() => setShowPassword(!showPassword)}
+                        className='text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer'
+                      >
+                        {showPassword ? <EyeOff className='size-2.5' /> : <Eye className='size-2.5' />}
+                        {showPassword ? t('إخفاء', 'Hide') : t('إظهار', 'Show')}
+                      </button>
+                    </div>
+                    <Input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className='text-xs h-9 rounded-xl font-mono bg-background'
+                    />
+                  </div>
                 </div>
+              </div>
+
+              {/* 4. الصلاحيات المتقدمة (Collapsible Accordion) */}
+              <div className='rounded-2xl border border-border/80 bg-card overflow-hidden'>
+                <button
+                  type='button'
+                  onClick={() => setShowAdvancedPerms(!showAdvancedPerms)}
+                  className='w-full p-3.5 flex items-center justify-between text-start hover:bg-muted/40 transition-colors cursor-pointer'
+                >
+                  <div className='flex items-center gap-2'>
+                    <Shield className='size-4 text-primary' />
+                    <div>
+                      <span className='font-bold text-xs text-foreground block'>
+                        {t('تخصيص الصلاحيات المتقدمة (اختياري)', 'Granular Permissions (Optional)')}
+                      </span>
+                      <span className='text-[10px] text-muted-foreground'>
+                        {role === 'CASHIER'
+                          ? t('مضبوطة تلقائياً بما يناسب الكاشير (يمكنك التعديل عليها)', 'Pre-configured for Cashier (optional override)')
+                          : t('مضبوطة تلقائياً لموظف إدارة المتجر', 'Pre-configured for Store Staff')}
+                      </span>
+                    </div>
+                  </div>
+                  <div className='flex items-center gap-2'>
+                    <Badge variant='outline' className='text-[10px] font-mono'>
+                      {Object.values(permissions).filter(Boolean).length} {t('مفعل', 'Active')}
+                    </Badge>
+                    {showAdvancedPerms ? (
+                      <ChevronUp className='size-4 text-muted-foreground' />
+                    ) : (
+                      <ChevronDown className='size-4 text-muted-foreground' />
+                    )}
+                  </div>
+                </button>
+
+                {showAdvancedPerms && (
+                  <div className='p-3.5 pt-0 border-t border-border/60 space-y-3 mt-3 animate-in fade-in-50 duration-200'>
+                    <div className='flex items-center justify-between pb-2 border-b border-border/50'>
+                      <span className='text-[11px] text-muted-foreground'>
+                        {t('تحكم دقيق في كل عملية بالنظام:', 'Fine-grained access toggles:')}
+                      </span>
+                      <div className='flex items-center gap-2'>
+                        <button
+                          type='button'
+                          onClick={() => {
+                            const allOn = { ...permissions }
+                            ALL_STAFF_PERMISSIONS.forEach((p) => { allOn[p.key] = true })
+                            setPermissions(allOn)
+                          }}
+                          className='text-[11px] text-primary hover:underline font-bold cursor-pointer'
+                        >
+                          {t('تفعيل الكل', 'Enable All')}
+                        </button>
+                        <span className='text-muted-foreground'>•</span>
+                        <button
+                          type='button'
+                          onClick={() => {
+                            const allOff = { ...permissions }
+                            ALL_STAFF_PERMISSIONS.forEach((p) => { allOff[p.key] = false })
+                            setPermissions(allOff)
+                          }}
+                          className='text-[11px] text-muted-foreground hover:underline cursor-pointer'
+                        >
+                          {t('تعطيل الكل', 'Clear All')}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className='space-y-3 max-h-[220px] overflow-y-auto pe-1'>
+                      {categoriesList.map((cat) => {
+                        const catPerms = ALL_STAFF_PERMISSIONS.filter((p) => p.category === cat)
+                        return (
+                          <div key={cat} className='rounded-xl border border-border/60 p-2.5 bg-muted/20'>
+                            <h5 className='font-bold text-[10px] uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5'>
+                              <Layers className='size-3 text-primary' /> {cat}
+                            </h5>
+                            <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
+                              {catPerms.map(({ key, label, desc }) => (
+                                <div
+                                  key={key}
+                                  className='flex items-center justify-between gap-2 p-2 rounded-lg border border-border/50 bg-background text-xs'
+                                >
+                                  <div className='pe-1 min-w-0'>
+                                    <p className='font-bold text-[11px] leading-tight text-foreground truncate'>{label}</p>
+                                    <p className='text-[9px] text-muted-foreground truncate'>{desc}</p>
+                                  </div>
+                                  <Switch
+                                    checked={permissions[key] ?? false}
+                                    onCheckedChange={(checked) =>
+                                      setPermissions((prev) => ({ ...prev, [key]: checked }))
+                                    }
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            <DialogFooter className='gap-2 sm:gap-0'>
-              <Button type='button' variant='outline' size='sm' onClick={() => setIsCreateOpen(false)} className='rounded-xl'>
-                Cancel
+            {/* Modal Footer */}
+            <div className='p-4 px-6 border-t border-border/60 bg-muted/20 flex items-center justify-end gap-2.5'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() => setIsCreateOpen(false)}
+                className='rounded-xl h-10 px-4'
+              >
+                {t('إلغاء', 'Cancel')}
               </Button>
-              <Button type='submit' size='sm' className='rounded-xl bg-[#3EEA85] text-black hover:bg-[#3EEA85]/90 font-bold'>
-                Create Account
+              <Button
+                type='submit'
+                size='sm'
+                className='rounded-xl h-10 px-5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer'
+              >
+                <Plus className='size-4' />
+                {role === 'CASHIER'
+                  ? t('حفظ وإضافة الكاشير', 'Save & Add Cashier')
+                  : t('إنشاء حساب الموظف', 'Create Staff Account')}
               </Button>
-            </DialogFooter>
+            </div>
           </form>
         </DialogContent>
       </Dialog>
@@ -792,105 +979,123 @@ export function StaffManagementView() {
         open={!!createdUserSuccess}
         onOpenChange={(open) => !open && setCreatedUserSuccess(null)}
       >
-        <DialogContent className='max-w-md rounded-3xl p-6'>
-          <DialogHeader>
-            <DialogTitle className='flex items-center gap-2 text-emerald-600 dark:text-emerald-400'>
-              <Sparkles className='size-5' /> Account Created Successfully!
+        <DialogContent className='max-w-md rounded-3xl p-6 border border-border/70 shadow-2xl bg-background' dir={dir}>
+          <DialogHeader className='text-start'>
+            <div className='size-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-2'>
+              <CheckCircle2 className='size-6' />
+            </div>
+            <DialogTitle className='text-lg font-black text-foreground'>
+              {t('تم إنشاء حساب الكاشير بنجاح!', 'Account Created Successfully!')}
             </DialogTitle>
-            <DialogDescription className='text-xs'>
-              The new account is ready. You can share these login credentials with the user or switch to their account now to test their permissions.
+            <DialogDescription className='text-xs text-muted-foreground'>
+              {t(
+                'تم حفظ بيانات الحساب. يمكنك مشاركة الرمز السري وبيانات الدخول مع الكاشير أو تسجيل الدخول فوراً لتجربة شاشة نقطة البيع.',
+                'The account is ready. Share these credentials or launch the POS terminal directly.'
+              )}
             </DialogDescription>
           </DialogHeader>
 
           {createdUserSuccess && (
-            <div className='my-3 space-y-3'>
-              <div className='p-4 rounded-2xl border border-primary/20 bg-primary/5 space-y-2 text-xs'>
+            <div className='my-3 space-y-4 text-xs'>
+              {/* Cashier Badge Card */}
+              <div className='p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-3'>
                 <div className='flex items-center justify-between'>
-                  <span className='text-muted-foreground font-medium'>Name:</span>
-                  <strong className='text-foreground font-bold'>{createdUserSuccess.name}</strong>
+                  <span className='text-muted-foreground font-medium'>{t('الاسم:', 'Name:')}</span>
+                  <strong className='text-foreground font-black text-sm'>{createdUserSuccess.name}</strong>
                 </div>
                 <div className='flex items-center justify-between'>
-                  <span className='text-muted-foreground font-medium'>Role:</span>
-                  <Badge className='bg-[#3EEA85] text-black font-bold text-[10px]'>
-                    {createdUserSuccess.role}
+                  <span className='text-muted-foreground font-medium'>{t('الدور:', 'Role:')}</span>
+                  <Badge className='bg-emerald-500 text-white font-bold text-[10px]'>
+                    {createdUserSuccess.role === 'CASHIER' ? t('كاشير (POS)', 'Cashier') : createdUserSuccess.role}
                   </Badge>
                 </div>
-                <div className='flex items-center justify-between'>
-                  <span className='text-muted-foreground font-medium'>Username:</span>
-                  <div className='flex items-center gap-1.5'>
-                    <code className='rounded bg-muted px-2 py-0.5 font-mono font-bold text-foreground'>
-                      {createdUserSuccess.username || createdUserSuccess.email.split('@')[0]}
-                    </code>
-                    <Button
-                      size='icon'
-                      variant='ghost'
-                      className='size-6'
-                      onClick={() =>
-                        copyToClipboard(
-                          createdUserSuccess.username || createdUserSuccess.email.split('@')[0],
-                          'Username'
-                        )
-                      }
-                    >
-                      <Copy className='size-3' />
-                    </Button>
-                  </div>
-                </div>
-                <div className='flex items-center justify-between'>
-                  <span className='text-muted-foreground font-medium'>Password:</span>
-                  <div className='flex items-center gap-1.5'>
-                    <code className='rounded bg-muted px-2 py-0.5 font-mono font-bold text-foreground'>
-                      {createdUserSuccess.password || '123456'}
-                    </code>
-                    <Button
-                      size='icon'
-                      variant='ghost'
-                      className='size-6'
-                      onClick={() =>
-                        copyToClipboard(createdUserSuccess.password || '123456', 'Password')
-                      }
-                    >
-                      <Copy className='size-3' />
-                    </Button>
-                  </div>
-                </div>
-                <div className='flex items-center justify-between'>
-                  <span className='text-muted-foreground font-medium'>POS PIN:</span>
-                  <div className='flex items-center gap-1.5'>
-                    <code className='rounded bg-[#3EEA85]/20 text-[#3EEA85] px-2 py-0.5 font-mono font-bold'>
+
+                {/* Prominent PIN Box */}
+                <div className='p-3 rounded-xl bg-background border border-emerald-500/40 flex items-center justify-between'>
+                  <div>
+                    <span className='text-[10px] text-muted-foreground block font-bold'>
+                      {t('رمز الدخول السريع (POS PIN):', 'Quick Login PIN:')}
+                    </span>
+                    <span className='text-xl font-mono font-black tracking-widest text-emerald-600 dark:text-emerald-400'>
                       {createdUserSuccess.pin || '1234'}
-                    </code>
-                    <Button
-                      size='icon'
-                      variant='ghost'
-                      className='size-6'
-                      onClick={() =>
-                        copyToClipboard(createdUserSuccess.pin || '1234', 'POS PIN')
-                      }
-                    >
-                      <Copy className='size-3' />
-                    </Button>
+                    </span>
+                  </div>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    className='h-8 text-xs gap-1 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
+                    onClick={() =>
+                      copyToClipboard(createdUserSuccess.pin || '1234', t('الرمز السري PIN', 'POS PIN'))
+                    }
+                  >
+                    <Copy className='size-3' />
+                    {t('نسخ الرمز', 'Copy PIN')}
+                  </Button>
+                </div>
+
+                {/* Username & Password */}
+                <div className='pt-1 space-y-2 border-t border-border/50 text-[11px]'>
+                  <div className='flex items-center justify-between'>
+                    <span className='text-muted-foreground'>{t('اسم المستخدم:', 'Username:')}</span>
+                    <div className='flex items-center gap-1.5'>
+                      <code className='rounded bg-muted px-2 py-0.5 font-mono font-bold text-foreground'>
+                        {createdUserSuccess.username || createdUserSuccess.email.split('@')[0]}
+                      </code>
+                      <Button
+                        size='icon'
+                        variant='ghost'
+                        className='size-6'
+                        onClick={() =>
+                          copyToClipboard(
+                            createdUserSuccess.username || createdUserSuccess.email.split('@')[0],
+                            t('اسم المستخدم', 'Username')
+                          )
+                        }
+                      >
+                        <Copy className='size-3' />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className='flex items-center justify-between'>
+                    <span className='text-muted-foreground'>{t('كلمة المرور:', 'Password:')}</span>
+                    <div className='flex items-center gap-1.5'>
+                      <code className='rounded bg-muted px-2 py-0.5 font-mono font-bold text-foreground'>
+                        {createdUserSuccess.password || '123456'}
+                      </code>
+                      <Button
+                        size='icon'
+                        variant='ghost'
+                        className='size-6'
+                        onClick={() =>
+                          copyToClipboard(createdUserSuccess.password || '123456', t('كلمة المرور', 'Password'))
+                        }
+                      >
+                        <Copy className='size-3' />
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div className='flex flex-col gap-2'>
+              <div className='flex flex-col gap-2 pt-1'>
                 <Button
-                  className='w-full rounded-xl bg-[#3EEA85] text-black hover:bg-[#3EEA85]/90 font-bold'
+                  className='w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer'
                   onClick={() => {
                     const target = createdUserSuccess
                     setCreatedUserSuccess(null)
                     handleLoginAsUser(target)
                   }}
                 >
-                  <LogIn className='size-4 mr-2' /> Test Login as this User Now
+                  <LogIn className='size-4' />
+                  {t('تسجيل الدخول وفتح نقطة البيع (POS) الآن', 'Launch POS as this Cashier Now')}
                 </Button>
                 <Button
                   variant='outline'
-                  className='w-full rounded-xl'
+                  className='w-full h-10 rounded-xl'
                   onClick={() => setCreatedUserSuccess(null)}
                 >
-                  Close & Continue
+                  {t('إغلاق ومتابعة', 'Close & Continue')}
                 </Button>
               </div>
             </div>
