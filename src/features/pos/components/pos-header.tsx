@@ -24,6 +24,7 @@ interface PosHeaderProps {
   merchant: Merchant
   branch: Branch | null
   branches: Branch[]
+  isBranchLocked?: boolean
   cashier: User
   catalogMode?: 'PRODUCTS' | 'SERVICES'
   searchQuery?: string
@@ -43,6 +44,7 @@ export function PosHeader({
   merchant,
   branch,
   branches,
+  isBranchLocked = false,
   cashier,
   catalogMode = 'PRODUCTS',
   searchQuery = '',
@@ -113,18 +115,18 @@ export function PosHeader({
           </div>
         </div>
 
-        {/* Branch dropdown */}
-        <div className='hidden sm:flex items-center ms-3 ps-3 border-s border-[#e8ece8] dark:border-neutral-800'>
-          {branches.length > 1 ? (
-            <div className='flex items-center gap-1.5 text-xs text-[#59635a] dark:text-neutral-300 bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-800 px-2.5 py-1.5 rounded-xl font-bold'>
-              <MapPin className='size-3.5 text-[#59635a] dark:text-neutral-400' />
+        {/* Branch Name & Address underneath */}
+        <div className='flex items-start gap-2 ms-2 sm:ms-3 ps-2.5 sm:ps-3 border-s border-[#e8ece8] dark:border-neutral-800 max-w-[240px] sm:max-w-[280px] min-w-0'>
+          <MapPin className='size-4 text-[#59635a] dark:text-neutral-400 shrink-0 mt-0.5' />
+          <div className='min-w-0 leading-tight'>
+            {!isBranchLocked && branches.length > 1 ? (
               <select
                 value={branch?.id || ''}
                 onChange={(e) => {
                   const b = branches.find((item) => item.id === e.target.value)
                   if (b) onSelectBranch(b)
                 }}
-                className='bg-transparent text-xs text-[#101410] dark:text-neutral-100 font-bold cursor-pointer border-none focus:outline-none'
+                className='bg-transparent text-xs sm:text-sm text-[#101410] dark:text-neutral-100 font-black cursor-pointer border-none focus:outline-none p-0 max-w-full truncate'
               >
                 {branches.map((b) => (
                   <option
@@ -136,13 +138,20 @@ export function PosHeader({
                   </option>
                 ))}
               </select>
-            </div>
-          ) : (
-            <p className='text-xs text-[#7a827b] dark:text-neutral-400 flex items-center gap-1 font-semibold'>
-              <MapPin className='size-3.5 text-[#59635a] dark:text-neutral-400' />
-              <span>{branch?.name || (isAr ? 'الفرع الرئيسي' : 'Main Branch')}</span>
-            </p>
-          )}
+            ) : (
+              <p className='text-xs sm:text-sm text-[#101410] dark:text-neutral-100 font-black truncate'>
+                {branch?.name || (isAr ? 'الفرع الرئيسي' : 'Main Branch')}
+              </p>
+            )}
+            {branch?.address && (
+              <p
+                className='text-[11px] text-[#7a827b] dark:text-neutral-400 font-medium truncate mt-0.5'
+                title={branch.address}
+              >
+                {branch.address}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 

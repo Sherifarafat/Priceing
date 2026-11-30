@@ -55,12 +55,12 @@ export function AppSidebar() {
               </>
             ) : (
               <>
-                <div className='size-8 rounded-xl bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-black text-sm shadow-xs shrink-0'>
-                  t<span className='text-[#3EEA85] -ms-0.5 font-black'>.</span>
+                <div className='size-9 rounded-full bg-white text-black border-2 border-[#3EEA85] flex items-center justify-center font-black text-base leading-none shadow-xs shrink-0'>
+                  G
                 </div>
                 <div className='flex flex-col leading-none group-data-[collapsible=icon]:hidden'>
-                  <span className='font-black text-lg tracking-tight text-foreground lowercase'>
-                    telda<span className='text-[#3EEA85]'>.</span>
+                  <span className='font-black text-lg tracking-tight text-foreground'>
+                    Green<span className='text-[#3EEA85]'>.</span>
                   </span>
                   <span className='text-[9px] font-extrabold tracking-wider uppercase text-neutral-400 mt-0.5'>
                     Business

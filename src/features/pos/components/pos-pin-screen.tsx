@@ -7,16 +7,19 @@ import {
   Globe,
   Sun,
   Moon,
+  MapPin,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useDirection } from '@/context/direction-provider'
 import { useTheme } from '@/context/theme-provider'
 import { setCookie } from '@/lib/cookies'
-import type { Merchant, User } from '@/types/saas'
+import type { Branch, Merchant, User } from '@/types/saas'
 
 interface PosPinScreenProps {
   merchant: Merchant
   cashiers: User[]
+  branches?: Branch[]
+  defaultCashierId?: string
   onUnlock: (cashier: User) => void
   onExit: () => void
 }
@@ -24,6 +27,8 @@ interface PosPinScreenProps {
 export function PosPinScreen({
   merchant,
   cashiers,
+  branches = [],
+  defaultCashierId,
   onUnlock,
   onExit,
 }: PosPinScreenProps) {
@@ -32,8 +37,12 @@ export function PosPinScreen({
   const isAr = dir === 'rtl'
   const isDark = resolvedTheme === 'dark'
   const [selectedCashier, setSelectedCashier] = React.useState<User | null>(
-    cashiers[0] || null
+    cashiers.find((c) => c.id === defaultCashierId) || cashiers[0] || null
   )
+  const selectedBranch = React.useMemo(() => {
+    if (!selectedCashier?.branchId) return null
+    return branches.find((b) => b.id === selectedCashier.branchId) || null
+  }, [selectedCashier?.branchId, branches])
   const [pin, setPin] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
   const [shake, setShake] = React.useState(false)
@@ -52,9 +61,9 @@ export function PosPinScreen({
   // Keep selected cashier synchronized when cashiers list loads or changes
   React.useEffect(() => {
     if ((!selectedCashier || !cashiers.some((c) => c.id === selectedCashier.id)) && cashiers.length > 0) {
-      setSelectedCashier(cashiers[0])
+      setSelectedCashier(cashiers.find((c) => c.id === defaultCashierId) || cashiers[0])
     }
-  }, [cashiers, selectedCashier])
+  }, [cashiers, selectedCashier, defaultCashierId])
 
   // Auto-focus physical keyboard listener
   React.useEffect(() => {
@@ -158,6 +167,21 @@ export function PosPinScreen({
                 : 'Quick Cashier PIN Sign-In Gate'}
             </p>
           </div>
+          {selectedBranch && (
+            <div className='hidden sm:flex items-start gap-2 ms-3 ps-3 border-s border-[#e8ece8] dark:border-neutral-800 max-w-[260px]'>
+              <MapPin className='size-4 text-[#59635a] dark:text-neutral-400 shrink-0 mt-0.5' />
+              <div className='min-w-0 leading-tight'>
+                <p className='text-xs sm:text-sm font-black text-[#101410] dark:text-neutral-100 truncate'>
+                  {selectedBranch.name}
+                </p>
+                {selectedBranch.address && (
+                  <p className='text-[11px] font-medium text-[#7a827b] dark:text-neutral-400 truncate mt-0.5'>
+                    {selectedBranch.address}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className='flex items-center gap-2'>

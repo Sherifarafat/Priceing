@@ -77,14 +77,14 @@ export function TeamSwitcher() {
 
   return (
     <div className='flex flex-col gap-2.5 px-1 pt-1'>
-      {/* Brand logo matching Telda */}
+      {/* Brand logo: Green */}
       <div className='flex items-center justify-between px-1 py-1'>
         <div className='flex items-center gap-2'>
-          <div className='size-8 rounded-xl bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-extrabold text-sm shadow-xs'>
-            t<span className='text-[#3EEA85] -ms-0.5 font-black'>.</span>
+          <div className='size-9 rounded-full bg-white text-black border-2 border-[#3EEA85] flex items-center justify-center font-black text-base leading-none shadow-xs shrink-0'>
+            G
           </div>
-          <span className='font-extrabold text-lg tracking-tight text-foreground lowercase'>
-            telda<span className='text-[#3EEA85]'>.</span>
+          <span className='font-extrabold text-lg tracking-tight text-foreground'>
+            Green<span className='text-[#3EEA85]'>.</span>
           </span>
         </div>
       </div>

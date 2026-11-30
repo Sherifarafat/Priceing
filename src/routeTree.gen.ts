@@ -39,6 +39,7 @@ import { Route as AuthenticatedAuditLogsIndexRouteImport } from './routes/_authe
 import { Route as AuthenticatedBranchesIndexRouteImport } from './routes/_authenticated/branches/index'
 import { Route as AuthenticatedCategoriesIndexRouteImport } from './routes/_authenticated/categories/index'
 import { Route as AuthenticatedChatsIndexRouteImport } from './routes/_authenticated/chats/index'
+import { Route as AuthenticatedClientsIndexRouteImport } from './routes/_authenticated/clients/index'
 import { Route as AuthenticatedCurrenciesIndexRouteImport } from './routes/_authenticated/currencies/index'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedExcelIndexRouteImport } from './routes/_authenticated/excel/index'
@@ -221,6 +222,12 @@ const AuthenticatedChatsIndexRoute = AuthenticatedChatsIndexRouteImport.update({
   path: '/chats/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedClientsIndexRoute =
+  AuthenticatedClientsIndexRouteImport.update({
+    id: '/clients/',
+    path: '/clients/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedCurrenciesIndexRoute =
   AuthenticatedCurrenciesIndexRouteImport.update({
     id: '/currencies/',
@@ -420,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/branches/': typeof AuthenticatedBranchesIndexRoute
   '/categories/': typeof AuthenticatedCategoriesIndexRoute
   '/chats/': typeof AuthenticatedChatsIndexRoute
+  '/clients/': typeof AuthenticatedClientsIndexRoute
   '/currencies/': typeof AuthenticatedCurrenciesIndexRoute
   '/excel/': typeof AuthenticatedExcelIndexRoute
   '/fees/': typeof AuthenticatedFeesIndexRoute
@@ -476,6 +484,7 @@ export interface FileRoutesByTo {
   '/branches': typeof AuthenticatedBranchesIndexRoute
   '/categories': typeof AuthenticatedCategoriesIndexRoute
   '/chats': typeof AuthenticatedChatsIndexRoute
+  '/clients': typeof AuthenticatedClientsIndexRoute
   '/currencies': typeof AuthenticatedCurrenciesIndexRoute
   '/excel': typeof AuthenticatedExcelIndexRoute
   '/fees': typeof AuthenticatedFeesIndexRoute
@@ -537,6 +546,7 @@ export interface FileRoutesById {
   '/_authenticated/branches/': typeof AuthenticatedBranchesIndexRoute
   '/_authenticated/categories/': typeof AuthenticatedCategoriesIndexRoute
   '/_authenticated/chats/': typeof AuthenticatedChatsIndexRoute
+  '/_authenticated/clients/': typeof AuthenticatedClientsIndexRoute
   '/_authenticated/currencies/': typeof AuthenticatedCurrenciesIndexRoute
   '/_authenticated/excel/': typeof AuthenticatedExcelIndexRoute
   '/_authenticated/fees/': typeof AuthenticatedFeesIndexRoute
@@ -596,6 +606,7 @@ export interface FileRouteTypes {
     | '/branches/'
     | '/categories/'
     | '/chats/'
+    | '/clients/'
     | '/currencies/'
     | '/excel/'
     | '/fees/'
@@ -652,6 +663,7 @@ export interface FileRouteTypes {
     | '/branches'
     | '/categories'
     | '/chats'
+    | '/clients'
     | '/currencies'
     | '/excel'
     | '/fees'
@@ -712,6 +724,7 @@ export interface FileRouteTypes {
     | '/_authenticated/branches/'
     | '/_authenticated/categories/'
     | '/_authenticated/chats/'
+    | '/_authenticated/clients/'
     | '/_authenticated/currencies/'
     | '/_authenticated/excel/'
     | '/_authenticated/fees/'
@@ -966,6 +979,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedChatsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/clients/': {
+      id: '/_authenticated/clients/'
+      path: '/clients'
+      fullPath: '/clients/'
+      preLoaderRoute: typeof AuthenticatedClientsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/currencies/': {
       id: '/_authenticated/currencies/'
       path: '/currencies'
@@ -1201,6 +1221,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBranchesIndexRoute: typeof AuthenticatedBranchesIndexRoute
   AuthenticatedCategoriesIndexRoute: typeof AuthenticatedCategoriesIndexRoute
   AuthenticatedChatsIndexRoute: typeof AuthenticatedChatsIndexRoute
+  AuthenticatedClientsIndexRoute: typeof AuthenticatedClientsIndexRoute
   AuthenticatedCurrenciesIndexRoute: typeof AuthenticatedCurrenciesIndexRoute
   AuthenticatedExcelIndexRoute: typeof AuthenticatedExcelIndexRoute
   AuthenticatedFeesIndexRoute: typeof AuthenticatedFeesIndexRoute
@@ -1233,6 +1254,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBranchesIndexRoute: AuthenticatedBranchesIndexRoute,
   AuthenticatedCategoriesIndexRoute: AuthenticatedCategoriesIndexRoute,
   AuthenticatedChatsIndexRoute: AuthenticatedChatsIndexRoute,
+  AuthenticatedClientsIndexRoute: AuthenticatedClientsIndexRoute,
   AuthenticatedCurrenciesIndexRoute: AuthenticatedCurrenciesIndexRoute,
   AuthenticatedExcelIndexRoute: AuthenticatedExcelIndexRoute,
   AuthenticatedFeesIndexRoute: AuthenticatedFeesIndexRoute,

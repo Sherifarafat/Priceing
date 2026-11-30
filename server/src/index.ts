@@ -14,6 +14,8 @@ import feesRoutes from './routes/fees.routes.js'
 import invoicesRoutes from './routes/invoices.routes.js'
 import offersRoutes from './routes/offers.routes.js'
 import whatsappRoutes from './routes/whatsapp.routes.js'
+import clientsRoutes from './routes/clients.routes.js'
+import heldOrdersRoutes from './routes/held-orders.routes.js'
 import ttsRoutes from './routes/tts.routes.js'
 import aiRoutes from './routes/ai.routes.js'
 import { restoreExistingWhatsAppSessions } from './services/whatsapp.service.js'
@@ -55,6 +57,8 @@ app.use('/api/fees', feesRoutes)
 app.use('/api/invoices', invoicesRoutes)
 app.use('/api/offers', offersRoutes)
 app.use('/api/whatsapp', whatsappRoutes)
+app.use('/api/clients', clientsRoutes)
+app.use('/api/held-orders', heldOrdersRoutes)
 app.use('/api/tts', ttsRoutes)
 app.use('/api/ai', aiRoutes)
 

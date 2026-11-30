@@ -60,6 +60,8 @@ router.post('/login', async (req: Request, res: Response) => {
         name: user.name,
         role: user.role,
         merchantId: user.merchantId,
+        branchId: user.branchId,
+        pin: user.pin || '1234',
         permissions,
       },
     })
@@ -151,6 +153,8 @@ router.post('/switch-demo-user', async (req: Request, res: Response) => {
         name: user.name,
         role: user.role,
         merchantId: user.merchantId,
+        branchId: user.branchId,
+        pin: user.pin || '1234',
       },
     })
   } catch (error: any) {

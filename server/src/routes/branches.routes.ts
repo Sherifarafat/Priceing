@@ -39,15 +39,21 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
   }
 })
 
-// POST /api/branches (Super Admin only)
-router.post('/', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthRequest, res: Response) => {
+// POST /api/branches (Super Admin or Merchant Manager)
+router.post('/', authenticate, requireRole('SUPER_ADMIN', 'MERCHANT_MANAGER'), async (req: AuthRequest, res: Response) => {
   try {
     let { merchantId, name, address, imageUrl } = req.body
     if (!name) {
       return res.status(400).json({ error: 'Branch Name is required' })
     }
 
-    if (!merchantId) {
+    // Merchant managers always create branches strictly under their own merchant
+    if (req.user?.role !== 'SUPER_ADMIN') {
+      if (!req.user?.merchantId) {
+        return res.status(403).json({ error: 'Merchant context is required' })
+      }
+      merchantId = req.user.merchantId
+    } else if (!merchantId) {
       const firstMerchant = await prisma.merchant.findFirst()
       if (firstMerchant) {
         merchantId = firstMerchant.id
@@ -100,12 +106,21 @@ router.post('/', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthReque
 })
 
 // PUT /api/branches/:id
-router.put('/:id', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthRequest, res: Response) => {
+router.put('/:id', authenticate, requireRole('SUPER_ADMIN', 'MERCHANT_MANAGER'), async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string
     const { name, address, imageUrl, qrStatus, merchantId } = req.body
     const existing = await prisma.branch.findUnique({ where: { id } })
     if (!existing) return res.status(404).json({ error: 'Branch not found' })
+
+    if (req.user?.role !== 'SUPER_ADMIN' && existing.merchantId !== req.user?.merchantId) {
+      return res.status(403).json({ error: 'Forbidden: Branch belongs to another merchant' })
+    }
+
+    const nextMerchantId =
+      req.user?.role === 'SUPER_ADMIN' && merchantId !== undefined
+        ? merchantId
+        : existing.merchantId
 
     const updated = await prisma.branch.update({
       where: { id },
@@ -114,7 +129,7 @@ router.put('/:id', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthReq
         address: address !== undefined ? address?.trim() : existing.address,
         imageUrl: imageUrl !== undefined ? imageUrl?.trim() : existing.imageUrl,
         qrStatus: qrStatus !== undefined ? qrStatus : existing.qrStatus,
-        merchantId: merchantId !== undefined ? merchantId : existing.merchantId,
+        merchantId: nextMerchantId,
       },
       include: {
         merchant: { select: { id: true, name: true } },
@@ -140,11 +155,14 @@ router.put('/:id', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthReq
 })
 
 // POST /api/branches/:id/regenerate-qr (Section 9.3)
-router.post('/:id/regenerate-qr', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthRequest, res: Response) => {
+router.post('/:id/regenerate-qr', authenticate, requireRole('SUPER_ADMIN', 'MERCHANT_MANAGER'), async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string
     const branch = await prisma.branch.findUnique({ where: { id } })
     if (!branch) return res.status(404).json({ error: 'Branch not found' })
+    if (req.user?.role !== 'SUPER_ADMIN' && branch.merchantId !== req.user?.merchantId) {
+      return res.status(403).json({ error: 'Forbidden: Branch belongs to another merchant' })
+    }
 
     const oldToken = branch.qrToken
     const newToken = generateSecureQrToken(branch.merchantId)
@@ -178,11 +196,14 @@ router.post('/:id/regenerate-qr', authenticate, requireRole('SUPER_ADMIN'), asyn
 })
 
 // DELETE /api/branches/:id
-router.delete('/:id', authenticate, requireRole('SUPER_ADMIN'), async (req: AuthRequest, res: Response) => {
+router.delete('/:id', authenticate, requireRole('SUPER_ADMIN', 'MERCHANT_MANAGER'), async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string
     const existing = await prisma.branch.findUnique({ where: { id } })
     if (!existing) return res.status(404).json({ error: 'Branch not found' })
+    if (req.user?.role !== 'SUPER_ADMIN' && existing.merchantId !== req.user?.merchantId) {
+      return res.status(403).json({ error: 'Forbidden: Branch belongs to another merchant' })
+    }
 
     await prisma.branch.delete({ where: { id } })
 

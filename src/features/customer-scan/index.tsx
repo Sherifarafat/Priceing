@@ -393,30 +393,14 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
     }
   }
 
-  // ── Session ──────────────────────────────────────────────────────────────────
+  // ── Session (in-memory only — no localStorage persistence) ──────────────────
   React.useEffect(() => {
     if (!branch) return
-    const raw = localStorage.getItem(storageKey)
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw)
-        if (Date.now() - parsed.lastActivityAt > 86_400_000) {
-          localStorage.removeItem(storageKey)
-        } else {
-          setShoppingList(parsed.items || [])
-        }
-      } catch { localStorage.removeItem(storageKey) }
-    } else {
-      recordShoppingSession()
-    }
+    recordShoppingSession()
   }, [branch?.id])
 
-  const saveSession = (items: ShoppingItem[]) => {
-    if (!branch) return
-    localStorage.setItem(storageKey, JSON.stringify({
-      branchId: branch.id, merchantId: merchant?.id,
-      sessionStartedAt: Date.now(), lastActivityAt: Date.now(), items,
-    }))
+  const saveSession = (_items: ShoppingItem[]) => {
+    // Kept purely in React state (zero localStorage caching)
   }
 
   // ── Price-change watcher ─────────────────────────────────────────────────────
@@ -766,7 +750,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
     })
   }
 
-  const clearList = () => { setShoppingList([]); localStorage.removeItem(storageKey) }
+  const clearList = () => { setShoppingList([]) }
 
   const handlePriceDecision = (accept: boolean) => {
     if (!priceChangeItem) return

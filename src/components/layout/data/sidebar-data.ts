@@ -19,6 +19,7 @@ import {
   Monitor,
   BadgePercent,
   MessageCircle,
+  Contact,
 } from 'lucide-react'
 import { User, UserRole, StaffPermissionKey, MerchantFeatureKey, MerchantFeatures } from '@/types/saas'
 import { type SidebarData, type NavGroup, type NavItem } from '../types'
@@ -41,12 +42,6 @@ export function getSaaSSidebarNav(
 
   const hasPerm = (key: StaffPermissionKey): boolean => {
     if (role === 'SUPER_ADMIN' || role === 'MERCHANT_MANAGER') return true
-    if (role === 'CASHIER') {
-      if (key === 'invoices.view' || key === 'invoices.issue' || key === 'products.view') {
-        return user?.permissions?.[key] !== false
-      }
-      return user?.permissions?.[key] ?? false
-    }
     return user?.permissions?.[key] ?? false
   }
 
@@ -101,6 +96,11 @@ export function getSaaSSidebarNav(
             title: t('العروض والخصومات', 'Offers'),
             url: '/offers',
             icon: BadgePercent,
+          },
+          {
+            title: t('العملاء', 'Clients'),
+            url: '/clients',
+            icon: Contact,
           },
           {
             title: t('الخدمات', 'Services'),
@@ -233,6 +233,13 @@ export function getSaaSSidebarNav(
         icon: BadgePercent,
       })
     }
+    if (isFeatureEnabled('clients')) {
+      managerItems.push({
+        title: t('العملاء', 'Clients'),
+        url: '/clients',
+        icon: Contact,
+      })
+    }
     if (isFeatureEnabled('invoices')) {
       managerItems.push({
         title: t('الفواتير والمبيعات', 'Invoices & Billing'),
@@ -327,24 +334,31 @@ export function getSaaSSidebarNav(
     })
   }
 
-  if (hasPerm('invoices.view') || hasPerm('invoices.issue') || role === 'CASHIER') {
-    if (isFeatureEnabled('pos')) {
+  if (hasPerm('invoices.view') || hasPerm('invoices.issue')) {
+    if (isFeatureEnabled('pos') && hasPerm('invoices.issue')) {
       staffItems.push({
         title: t('نقطة البيع (POS)', 'POS Terminal'),
         url: '/pos',
         icon: Monitor,
       })
     }
-    if (isFeatureEnabled('invoices')) {
+    if (isFeatureEnabled('invoices') && hasPerm('invoices.view')) {
       staffItems.push({
         title: t('الفواتير المصدرة', 'Issued Invoices'),
         url: '/invoices',
         icon: FileText,
       })
     }
+    if (isFeatureEnabled('clients')) {
+      staffItems.push({
+        title: t('العملاء', 'Clients'),
+        url: '/clients',
+        icon: Contact,
+      })
+    }
   }
 
-  if (isFeatureEnabled('products') && (hasPerm('products.view') || role === 'CASHIER')) {
+  if (isFeatureEnabled('products') && hasPerm('products.view')) {
     staffItems.push({
       title: t('المنتجات والبحث', 'Products & Lookup'),
       url: '/products',

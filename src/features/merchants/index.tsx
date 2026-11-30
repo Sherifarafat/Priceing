@@ -30,6 +30,7 @@ import {
   TrendingUp,
   ScanLine,
   Zap,
+  Contact,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -190,6 +191,12 @@ const MERCHANT_FEATURE_TOGGLES: Array<{
     label: 'Instapay Animation Flow',
     description: 'Animated Instapay QR & voice confirmation flow in POS checkout',
     icon: Zap,
+  },
+  {
+    key: 'clients',
+    label: 'Clients & WhatsApp Campaigns',
+    description: 'Customer CRM auto-captured from invoices & bulk WhatsApp messaging',
+    icon: Contact,
   },
 ]
 

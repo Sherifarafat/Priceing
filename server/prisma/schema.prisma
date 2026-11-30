@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite" // Change to "postgresql" when connecting to Supabase / PostgreSQL
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -44,6 +45,8 @@ model Merchant {
   offers     Offer[]
   users      User[]
   invoices   Invoice[]
+  clients    Client[]
+  heldOrders HeldOrder[]
   invoiceTemplate InvoiceTemplate?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
@@ -308,4 +311,67 @@ model Offer {
 
   @@index([merchantId])
   @@index([isActive])
+}
+
+model Client {
+  id           String    @id @default(uuid())
+  merchantId   String
+  merchant     Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  name         String?
+  phone        String
+  whatsappName String?
+  notes        String?
+  totalOrders  Int       @default(0)
+  totalSpent   Float     @default(0)
+  lastOrderAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([merchantId, phone])
+  @@index([merchantId])
+  @@index([phone])
+}
+
+model HeldOrder {
+  id              String   @id @default(uuid())
+  merchantId      String
+  merchant        Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branchId        String?
+  label           String
+  cashierName     String?
+  discountPercent Float    @default(0)
+  total           Float    @default(0)
+  itemsJson       String   // JSON array of POSCartItem
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([merchantId])
+  @@index([createdAt])
+}
+
+model ReturnPinConfig {
+  merchantId        String   @id
+  requireManagerPin Boolean  @default(true)
+  managerPin        String   @default("0000")
+  updatedAt         DateTime @updatedAt
+}
+
+model AiConfig {
+  merchantKey String   @id
+  provider    String   @default("FREE_POLLINATIONS")
+  model       String   @default("openai")
+  apiKey      String?
+  ollamaUrl   String?  @default("http://localhost:11434")
+  updatedAt   DateTime @updatedAt
+}
+
+model WhatsAppAuthState {
+  id         String   @id @default(uuid())
+  merchantId String
+  keyId      String
+  data       String   // Serialized Baileys auth JSON via BufferJSON
+  updatedAt  DateTime @updatedAt
+
+  @@unique([merchantId, keyId])
+  @@index([merchantId])
 }

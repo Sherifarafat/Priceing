@@ -1,8 +1,7 @@
-import fs from 'fs'
-import path from 'path'
 import { Router, Response } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { authenticate, AuthRequest } from '../middleware/auth.middleware.js'
+import { upsertClientFromPhone } from './clients.routes.js'
 
 const router = Router()
 
@@ -12,47 +11,39 @@ interface ReturnPinRecord {
 }
 
 const DEFAULT_MANAGER_PIN = '0000'
-const PINS_FILE = path.resolve(process.cwd(), 'return-pins.json')
 
-function readReturnPins(): Record<string, ReturnPinRecord> {
-  try {
-    if (fs.existsSync(PINS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(PINS_FILE, 'utf-8'))
-      if (parsed && typeof parsed === 'object') return parsed
-    }
-  } catch {
-    // ignore corrupt file
-  }
-  return {}
-}
-
-function getMerchantPinConfig(merchantId: string): ReturnPinRecord {
-  const all = readReturnPins()
-  const rec = all[merchantId]
+async function getMerchantPinConfig(merchantId: string): Promise<ReturnPinRecord> {
+  const rec = await prisma.returnPinConfig.findUnique({ where: { merchantId } })
   return {
-    requireManagerPin: rec?.requireManagerPin !== false,
+    requireManagerPin: rec ? rec.requireManagerPin : true,
     managerPin:
       rec?.managerPin && /^\d{4,6}$/.test(rec.managerPin) ? rec.managerPin : DEFAULT_MANAGER_PIN,
   }
 }
 
-function saveMerchantPinConfig(merchantId: string, next: Partial<ReturnPinRecord>): ReturnPinRecord {
-  const all = readReturnPins()
-  const current = getMerchantPinConfig(merchantId)
+async function saveMerchantPinConfig(
+  merchantId: string,
+  next: Partial<ReturnPinRecord>
+): Promise<ReturnPinRecord> {
+  const current = await getMerchantPinConfig(merchantId)
   const cleanPin =
     typeof next.managerPin === 'string' && /^\d{4,6}$/.test(next.managerPin.trim())
       ? next.managerPin.trim()
       : current.managerPin
-  const updated: ReturnPinRecord = {
-    requireManagerPin:
-      typeof next.requireManagerPin === 'boolean'
-        ? next.requireManagerPin
-        : current.requireManagerPin,
-    managerPin: cleanPin,
+  const requireManagerPin =
+    typeof next.requireManagerPin === 'boolean'
+      ? next.requireManagerPin
+      : current.requireManagerPin
+
+  const saved = await prisma.returnPinConfig.upsert({
+    where: { merchantId },
+    create: { merchantId, requireManagerPin, managerPin: cleanPin },
+    update: { requireManagerPin, managerPin: cleanPin },
+  })
+  return {
+    requireManagerPin: saved.requireManagerPin,
+    managerPin: saved.managerPin,
   }
-  all[merchantId] = updated
-  fs.writeFileSync(PINS_FILE, JSON.stringify(all, null, 2), 'utf-8')
-  return updated
 }
 
 // GET /api/invoices/public/latest
@@ -312,7 +303,7 @@ router.get('/return-policy', authenticate, async (req: AuthRequest, res: Respons
       },
     })
 
-    const pinCfg = getMerchantPinConfig(merchantId)
+    const pinCfg = await getMerchantPinConfig(merchantId)
     const canViewPin =
       req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'MERCHANT_MANAGER'
 
@@ -364,7 +355,7 @@ router.put('/return-policy', authenticate, async (req: AuthRequest, res: Respons
       })
     }
 
-    const pinCfg = saveMerchantPinConfig(merchantId, {
+    const pinCfg = await saveMerchantPinConfig(merchantId, {
       requireManagerPin:
         typeof req.body?.requireManagerPin === 'boolean'
           ? req.body.requireManagerPin
@@ -426,7 +417,7 @@ router.post('/verify-return-pin', authenticate, async (req: AuthRequest, res: Re
       return res.status(400).json({ error: 'يرجى إدخال الرقم السري لمدير الفرع' })
     }
 
-    const pinCfg = getMerchantPinConfig(merchantId)
+    const pinCfg = await getMerchantPinConfig(merchantId)
     if (!pinCfg.requireManagerPin) {
       return res.json({ valid: true })
     }
@@ -670,6 +661,35 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
         },
       })
     })
+
+    // Auto-register / update non-duplicate Client when invoice includes a phone number
+    let resolvedCustomerName = customerName ? String(customerName).trim() : null
+    if (customerPhone && String(customerPhone).trim()) {
+      try {
+        const upsertedClient = await upsertClientFromPhone({
+          merchantId: targetMerchantId,
+          phone: String(customerPhone).trim(),
+          name: resolvedCustomerName,
+          orderTotal: Number(grandTotal) || 0,
+          incrementOrder: true,
+        })
+        if (
+          upsertedClient?.name &&
+          (!resolvedCustomerName ||
+            resolvedCustomerName === 'عميل نقدي (Walk-in)' ||
+            resolvedCustomerName.toLowerCase() === 'walk-in')
+        ) {
+          resolvedCustomerName = upsertedClient.name
+          await prisma.invoice
+            .update({
+              where: { id: invoice.id },
+              data: { customerName: upsertedClient.name },
+            })
+            .catch(() => {})
+          invoice.customerName = upsertedClient.name
+        }
+      } catch {}
+    }
 
     res.status(201).json(invoice)
   } catch (error: any) {

@@ -1,5 +1,3 @@
-import fs from 'fs'
-import path from 'path'
 import { prisma } from '../lib/prisma.js'
 
 export type AiProvider =
@@ -48,8 +46,6 @@ export interface AiChatResponse {
   generatedAt: string
 }
 
-const CONFIG_DIR = path.resolve(process.cwd(), 'ai-config')
-
 const DEFAULT_AI_CONFIG: AiConfig = {
   provider: 'FREE_POLLINATIONS',
   model: 'openai',
@@ -60,40 +56,64 @@ const DEFAULT_AI_CONFIG: AiConfig = {
 // Track Pollinations free-tier cooldown so we never spam it and trip extra 402s
 let pollinationsCooldownUntil = 0
 
-function ensureConfigDir() {
-  if (!fs.existsSync(CONFIG_DIR)) {
-    fs.mkdirSync(CONFIG_DIR, { recursive: true })
-  }
+function normalizeConfigKey(merchantKey: string): string {
+  return (merchantKey || 'global').replace(/[^a-zA-Z0-9_-]/g, '_') || 'global'
 }
 
-function configPathFor(merchantKey: string) {
-  ensureConfigDir()
-  const safe = (merchantKey || 'global').replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(CONFIG_DIR, `${safe}.json`)
-}
-
-export function getAiConfig(merchantKey: string): AiConfig {
+export async function getAiConfig(merchantKey: string): Promise<AiConfig> {
   try {
-    const p = configPathFor(merchantKey)
-    if (fs.existsSync(p)) {
-      const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'))
-      return { ...DEFAULT_AI_CONFIG, ...parsed }
+    const key = normalizeConfigKey(merchantKey)
+    const row = await prisma.aiConfig.findUnique({ where: { merchantKey: key } })
+    if (row) {
+      return {
+        provider: (row.provider as AiProvider) || DEFAULT_AI_CONFIG.provider,
+        model: row.model || DEFAULT_AI_CONFIG.model,
+        apiKey: row.apiKey || '',
+        ollamaUrl: row.ollamaUrl || DEFAULT_AI_CONFIG.ollamaUrl,
+        updatedAt: row.updatedAt.toISOString(),
+      }
     }
   } catch (err) {
-    console.error('Failed to load AI config:', err)
+    console.error('Failed to load AI config from Supabase:', err)
   }
   return { ...DEFAULT_AI_CONFIG }
 }
 
-export function saveAiConfig(merchantKey: string, partial: Partial<AiConfig>): AiConfig {
-  const current = getAiConfig(merchantKey)
-  const next: AiConfig = {
-    ...current,
-    ...partial,
-    updatedAt: new Date().toISOString(),
+export async function saveAiConfig(
+  merchantKey: string,
+  partial: Partial<AiConfig>
+): Promise<AiConfig> {
+  const key = normalizeConfigKey(merchantKey)
+  const current = await getAiConfig(key)
+  const nextProvider = partial.provider || current.provider
+  const nextModel = partial.model || current.model
+  const nextApiKey = partial.apiKey !== undefined ? partial.apiKey : current.apiKey || ''
+  const nextOllamaUrl = partial.ollamaUrl || current.ollamaUrl || 'http://localhost:11434'
+
+  const saved = await prisma.aiConfig.upsert({
+    where: { merchantKey: key },
+    create: {
+      merchantKey: key,
+      provider: nextProvider,
+      model: nextModel,
+      apiKey: nextApiKey,
+      ollamaUrl: nextOllamaUrl,
+    },
+    update: {
+      provider: nextProvider,
+      model: nextModel,
+      apiKey: nextApiKey,
+      ollamaUrl: nextOllamaUrl,
+    },
+  })
+
+  return {
+    provider: saved.provider as AiProvider,
+    model: saved.model,
+    apiKey: saved.apiKey || '',
+    ollamaUrl: saved.ollamaUrl || 'http://localhost:11434',
+    updatedAt: saved.updatedAt.toISOString(),
   }
-  fs.writeFileSync(configPathFor(merchantKey), JSON.stringify(next, null, 2), 'utf-8')
-  return next
 }
 
 function isArabicText(text: string): boolean {
@@ -1093,7 +1113,7 @@ export async function runAiChat(options: {
 }): Promise<AiChatResponse> {
   const { merchantId, configKey, message, history = [], overrideProvider, overrideModel } = options
 
-  const savedCfg = getAiConfig(configKey)
+  const savedCfg = await getAiConfig(configKey)
   const provider: AiProvider = overrideProvider || savedCfg.provider || 'FREE_POLLINATIONS'
   const model = overrideModel || savedCfg.model || 'openai'
 

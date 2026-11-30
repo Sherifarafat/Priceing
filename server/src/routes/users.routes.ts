@@ -73,8 +73,11 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'User with this email or username already exists' })
     }
 
-    // Resolve target merchant gracefully to avoid foreign key errors
-    let targetMerchantId = merchantId
+    // Resolve target merchant gracefully (Merchant managers always create under their own merchant)
+    let targetMerchantId =
+      req.user?.role !== 'SUPER_ADMIN' && req.user?.merchantId
+        ? req.user.merchantId
+        : merchantId
     if (targetMerchantId) {
       const merchantExists = await prisma.merchant.findUnique({
         where: { id: targetMerchantId },
@@ -119,7 +122,14 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       },
     })
 
-    res.status(201).json(newUser)
+    let parsedPerms = {}
+    if (newUser.permissions) {
+      try {
+        parsedPerms = JSON.parse(newUser.permissions)
+      } catch {}
+    }
+
+    res.status(201).json({ ...newUser, permissions: parsedPerms })
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to create user' })
   }
@@ -166,7 +176,14 @@ router.put('/:id', authenticate, async (req: AuthRequest, res: Response) => {
       },
     })
 
-    res.json(updated)
+    let parsedPerms = {}
+    if (updated.permissions) {
+      try {
+        parsedPerms = JSON.parse(updated.permissions)
+      } catch {}
+    }
+
+    res.json({ ...updated, permissions: parsedPerms })
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update user' })
   }

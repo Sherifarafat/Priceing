@@ -412,10 +412,10 @@ export function BranchesView() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className='h-105 w-[calc(100%+0.75rem)] overflow-y-auto py-1 pe-3'>
+          <div className='max-h-[70vh] w-[calc(100%+0.75rem)] overflow-y-auto py-1 pe-3'>
             <form id='branch-form' onSubmit={handleSave} className='space-y-4 px-0.5'>
-              {/* Parent Merchant */}
-              {merchants.length > 0 && (
+              {/* Parent Merchant (Super Admin only; Merchant accounts auto-assign to their own store) */}
+              {isSuperAdmin && merchants.length > 0 && (
                 <div className='grid grid-cols-6 items-center space-y-0 gap-x-4 gap-y-1'>
                   <Label className='col-span-2 text-end'>Merchant</Label>
                   <div className='col-span-4'>

@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
 import {
   Merchant,
   MerchantType,
@@ -489,26 +488,54 @@ function notifyInventorySync(type: string) {
   } catch {}
 }
 
-export const useSaaSStore = create<SaaSState>()(
-  persist(
-    (set, get) => ({
-      currentUser: initialUsers[0], // Default Super Admin
+// Purge any legacy browser localStorage business data caches (100% Supabase-backed now; only JWT auth token stays)
+if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+  try {
+    const legacyExactKeys = [
+      'saas_platform_storage_v_clean',
+      'merchant_invoice_template',
+      'pos_latest_invoice',
+    ]
+    for (const k of legacyExactKeys) {
+      window.localStorage.removeItem(k)
+    }
+    const keysToRemove: string[] = []
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i)
+      if (
+        k &&
+        (k.startsWith('pos_held_orders_') ||
+          k.startsWith('pos_latest_invoice_') ||
+          k.startsWith('scan_session_') ||
+          k.startsWith('customer_scan_'))
+      ) {
+        keysToRemove.push(k)
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k)
+    }
+  } catch {}
+}
+
+export const useSaaSStore = create<SaaSState>()((set, get) => ({
+      currentUser: initialUsers[0], // Default Super Admin until authenticated user syncs
       merchantTypes: initialMerchantTypes,
       currencies: initialCurrencies,
-      merchants: initialMerchants,
-      branches: initialBranches,
-      categories: initialCategories,
-      products: initialProducts,
-      users: initialUsers,
+      merchants: [],
+      branches: [],
+      categories: [],
+      products: [],
+      users: [],
       roles: initialRoles,
-      auditLogs: initialAuditLogs,
+      auditLogs: [],
       customerScanCount: 0,
       shoppingSessionCount: 0,
-      serviceCategories: initialServiceCategories,
-      serviceItems: initialServiceItems,
-      subServices: initialSubServices,
-      productAddons: initialProductAddons,
-      fees: initialFees,
+      serviceCategories: [],
+      serviceItems: [],
+      subServices: [],
+      productAddons: [],
+      fees: [],
       offers: [],
       invoices: [],
       invoiceTemplate: null,
@@ -557,14 +584,6 @@ export const useSaaSStore = create<SaaSState>()(
           return true
         }
         if (user.role === 'CASHIER') {
-          // Cashier by default can access Invoices & Products Catalog
-          if (
-            permissionKey === 'invoices.view' ||
-            permissionKey === 'invoices.issue' ||
-            permissionKey === 'products.view'
-          ) {
-            return user.permissions?.[permissionKey] !== false
-          }
           return user.permissions?.[permissionKey] ?? false
         }
         if (user.role === 'MERCHANT_STAFF') {
@@ -1432,7 +1451,7 @@ export const useSaaSStore = create<SaaSState>()(
           'dashboard.view': false,
           'branches.view': false,
           'branches.manage': false,
-          'products.view': true,
+          'products.view': false,
           'products.create': false,
           'products.edit': false,
           'products.delete': false,
@@ -1440,8 +1459,8 @@ export const useSaaSStore = create<SaaSState>()(
           'excel.import': false,
           'excel.bulk_edit': false,
           'excel.bulk_delete': false,
-          'invoices.view': true,
-          'invoices.issue': true,
+          'invoices.view': false,
+          'invoices.issue': false,
           'invoices.design': false,
           'fees.manage': false,
           'staff.manage': false,
@@ -1517,7 +1536,15 @@ export const useSaaSStore = create<SaaSState>()(
       updateStaffPermissions: (id, permissions) => {
         set((state) => ({
           users: state.users.map((u) => (u.id === id ? { ...u, permissions } : u)),
+          currentUser:
+            state.currentUser.id === id
+              ? { ...state.currentUser, permissions }
+              : state.currentUser,
         }))
+
+        api.users
+          .update(id, { permissions } as any)
+          .catch((err) => console.warn('Failed to update user permissions in Supabase:', err.message))
       },
 
       resetUserPassword: (id) => {
@@ -1534,6 +1561,10 @@ export const useSaaSStore = create<SaaSState>()(
           createdAt: now,
         }
         set((state) => ({ auditLogs: [log, ...state.auditLogs] }))
+
+        api.users
+          .update(id, { password: '123456' } as any)
+          .catch((err) => console.warn('Failed to reset user password in Supabase:', err.message))
       },
 
       recordCustomerScan: (_merchantId, _branchId, _barcode) => {
@@ -1902,58 +1933,18 @@ export const useSaaSStore = create<SaaSState>()(
           const tpl = await api.invoices.getTemplate({ merchantId })
           if (tpl) {
             set({ invoiceTemplate: tpl })
-            try {
-              localStorage.setItem('merchant_invoice_template', JSON.stringify(tpl))
-            } catch {}
             return tpl
           }
         } catch (err: any) {
-          console.warn('Failed to fetch invoice template:', err.message)
+          console.warn('Failed to fetch invoice template from Supabase:', err.message)
         }
-        try {
-          const cached = localStorage.getItem('merchant_invoice_template')
-          if (cached) {
-            const parsed = JSON.parse(cached)
-            set({ invoiceTemplate: parsed })
-            return parsed
-          }
-        } catch {}
         return null
       },
 
       updateInvoiceTemplate: async (data) => {
-        try {
-          const updated = await api.invoices.updateTemplate(data)
-          set({ invoiceTemplate: updated })
-          try {
-            localStorage.setItem('merchant_invoice_template', JSON.stringify(updated))
-          } catch {}
-          return updated
-        } catch (err: any) {
-          console.warn('Failed to update invoice template on server, persisting locally:', err.message)
-          const fallback: InvoiceTemplate = {
-            id: get().invoiceTemplate?.id || 'tpl-custom',
-            merchantId: data.merchantId || get().currentUser.merchantId || '',
-            templateName: data.templateName || 'Custom Invoice',
-            layoutStyle: data.layoutStyle || 'MODERN',
-            primaryColor: data.primaryColor || '#4F46E5',
-            accentColor: data.accentColor || '#10B981',
-            showLogo: data.showLogo !== undefined ? data.showLogo : true,
-            paperSize: data.paperSize || 'A4',
-            showQrCode: data.showQrCode !== undefined ? data.showQrCode : true,
-            showTaxDetails: data.showTaxDetails !== undefined ? data.showTaxDetails : true,
-            showBranchInfo: data.showBranchInfo !== undefined ? data.showBranchInfo : true,
-            showCashierName: data.showCashierName !== undefined ? data.showCashierName : true,
-            createdAt: get().invoiceTemplate?.createdAt || new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            ...data,
-          } as InvoiceTemplate
-          set({ invoiceTemplate: fallback })
-          try {
-            localStorage.setItem('merchant_invoice_template', JSON.stringify(fallback))
-          } catch {}
-          return fallback
-        }
+        const updated = await api.invoices.updateTemplate(data)
+        set({ invoiceTemplate: updated })
+        return updated
       },
 
       fetchInvoices: async () => {
@@ -2206,53 +2197,71 @@ export const useSaaSStore = create<SaaSState>()(
 
       fetchFromBackend: async () => {
         try {
-          const [merchants, branches, categories, products, scats, sitems, ssubs, saddons, users, fees, offers, invoices, template] = await Promise.all([
-            api.merchants.list().catch(() => []),
-            api.branches.list().catch(() => []),
-            api.categories.list().catch(() => []),
-            api.products.list().catch(() => []),
-            api.services.categories.list().catch(() => []),
-            api.services.items.list().catch(() => []),
-            api.services.subServices.list().catch(() => []),
-            api.services.addons.list().catch(() => []),
-            api.users.list().catch(() => []),
-            api.fees.list().catch(() => []),
+          const [
+            merchants,
+            branches,
+            categories,
+            products,
+            scats,
+            sitems,
+            ssubs,
+            saddons,
+            users,
+            fees,
+            offers,
+            invoices,
+            template,
+            auditLogs,
+          ] = await Promise.all([
+            api.merchants.list().catch(() => null),
+            api.branches.list().catch(() => null),
+            api.categories.list().catch(() => null),
+            api.products.list().catch(() => null),
+            api.services.categories.list().catch(() => null),
+            api.services.items.list().catch(() => null),
+            api.services.subServices.list().catch(() => null),
+            api.services.addons.list().catch(() => null),
+            api.users.list().catch(() => null),
+            api.fees.list().catch(() => null),
             api.offers.list().catch(() => null),
-            api.invoices.list().catch(() => []),
+            api.invoices.list().catch(() => null),
             api.invoices.getTemplate().catch(() => null),
+            api.reports.getAuditLogs().catch(() => null),
           ])
 
-          const normalizedMerchants = (merchants || []).map((m: any) => {
-            if (typeof m.features === 'string') {
-              try {
-                return { ...m, features: JSON.parse(m.features) }
-              } catch {
-                return { ...m, features: undefined }
-              }
-            }
-            return m
-          })
+          const normalizedMerchants = Array.isArray(merchants)
+            ? merchants.map((m: any) => {
+                if (typeof m.features === 'string') {
+                  try {
+                    return { ...m, features: JSON.parse(m.features) }
+                  } catch {
+                    return { ...m, features: undefined }
+                  }
+                }
+                return m
+              })
+            : null
 
           set((state) => ({
-            merchants: normalizedMerchants.length > 0 ? normalizedMerchants : state.merchants,
-            branches: branches.length > 0 ? branches : state.branches,
-            categories: categories.length > 0 ? categories : state.categories,
-            products: products.length > 0 ? products : state.products,
-            serviceCategories: scats.length > 0 ? scats : state.serviceCategories,
-            serviceItems: sitems.length > 0 ? sitems : state.serviceItems,
-            subServices: ssubs.length > 0 ? ssubs : state.subServices,
-            productAddons: saddons.length > 0 ? saddons : state.productAddons,
-            users:
-              users.length > 0
-                ? users.map((u: any) => ({
-                    ...u,
-                    pin: u.pin || state.users.find((su) => su.id === u.id)?.pin || '1234',
-                  }))
-                : state.users,
-            fees: fees.length > 0 ? fees : state.fees,
-            offers: Array.isArray(offers) ? offers : (state.offers || []),
-            invoices: invoices.length > 0 ? invoices : state.invoices,
-            invoiceTemplate: template || state.invoiceTemplate,
+            merchants: normalizedMerchants !== null ? normalizedMerchants : state.merchants,
+            branches: Array.isArray(branches) ? branches : state.branches,
+            categories: Array.isArray(categories) ? categories : state.categories,
+            products: Array.isArray(products) ? products : state.products,
+            serviceCategories: Array.isArray(scats) ? scats : state.serviceCategories,
+            serviceItems: Array.isArray(sitems) ? sitems : state.serviceItems,
+            subServices: Array.isArray(ssubs) ? ssubs : state.subServices,
+            productAddons: Array.isArray(saddons) ? saddons : state.productAddons,
+            users: Array.isArray(users)
+              ? users.map((u: any) => ({
+                  ...u,
+                  pin: u.pin || state.users.find((su) => su.id === u.id)?.pin || '1234',
+                }))
+              : state.users,
+            fees: Array.isArray(fees) ? fees : state.fees,
+            offers: Array.isArray(offers) ? offers : state.offers,
+            invoices: Array.isArray(invoices) ? invoices : state.invoices,
+            invoiceTemplate: template !== null ? template : state.invoiceTemplate,
+            auditLogs: Array.isArray(auditLogs) ? auditLogs : state.auditLogs,
           }))
         } catch (error) {
           console.warn('Backend sync failed:', error)
@@ -2264,28 +2273,23 @@ export const useSaaSStore = create<SaaSState>()(
           currentUser: initialUsers[0],
           merchantTypes: initialMerchantTypes,
           currencies: initialCurrencies,
-          merchants: initialMerchants,
-          branches: initialBranches,
-          categories: initialCategories,
-          products: initialProducts,
-          users: initialUsers,
+          merchants: [],
+          branches: [],
+          categories: [],
+          products: [],
+          users: [],
           roles: initialRoles,
-          auditLogs: initialAuditLogs,
+          auditLogs: [],
           customerScanCount: 0,
           shoppingSessionCount: 0,
-          serviceCategories: initialServiceCategories,
-          serviceItems: initialServiceItems,
-          subServices: initialSubServices,
-          productAddons: initialProductAddons,
-          fees: initialFees,
-      offers: [],
-      invoices: [],
-      invoiceTemplate: null,
+          serviceCategories: [],
+          serviceItems: [],
+          subServices: [],
+          productAddons: [],
+          fees: [],
+          offers: [],
+          invoices: [],
+          invoiceTemplate: null,
         })
       },
-    }),
-    {
-      name: 'saas_platform_storage_v_clean',
-    }
-  )
-)
+}))

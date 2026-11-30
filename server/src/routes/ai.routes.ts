@@ -34,7 +34,7 @@ router.get('/config', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const merchantId = resolveScopeMerchantId(req, req.query.merchantId as string | undefined)
     const configKey = merchantId || 'global'
-    const cfg = getAiConfig(configKey)
+    const cfg = await getAiConfig(configKey)
     res.json({
       provider: cfg.provider,
       model: cfg.model,
@@ -58,8 +58,8 @@ router.put('/config', authenticate, async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'مزود الذكاء الاصطناعي غير مدعوم' })
     }
 
-    const current = getAiConfig(configKey)
-    const saved = saveAiConfig(configKey, {
+    const current = await getAiConfig(configKey)
+    const saved = await saveAiConfig(configKey, {
       provider: provider || current.provider,
       model: typeof model === 'string' && model.trim() ? model.trim() : current.model,
       // Keep existing API key if user didn't enter a new one (or clear if explicitly '')

@@ -8,6 +8,7 @@ import {
   sendWhatsAppDocument,
   sendWhatsAppMessage,
 } from '../services/whatsapp.service.js'
+import { upsertClientFromPhone } from './clients.routes.js'
 
 const router = Router()
 
@@ -82,7 +83,15 @@ router.post('/send', authenticate, async (req: AuthRequest, res: Response) => {
 // POST /api/whatsapp/send-document (Send Invoice PDF directly to customer WhatsApp)
 router.post('/send-document', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { merchantId: reqMerchantId, phone, pdfBase64, fileName, caption } = req.body || {}
+    const {
+      merchantId: reqMerchantId,
+      phone,
+      pdfBase64,
+      fileName,
+      caption,
+      invoiceId,
+      customerName,
+    } = req.body || {}
     if (!phone || !String(phone).trim()) {
       return res.status(400).json({ error: 'رقم هاتف العميل مطلوب' })
     }
@@ -104,6 +113,36 @@ router.post('/send-document', authenticate, async (req: AuthRequest, res: Respon
       fileName ? String(fileName) : 'invoice.pdf',
       caption ? String(caption) : undefined
     )
+
+    // Auto-register client (non-duplicate) if phone was entered on post-checkout WhatsApp step
+    try {
+      let linkedInvoiceTotal = 0
+      let shouldIncrementOrder = false
+      if (invoiceId && typeof invoiceId === 'string') {
+        const inv = await prisma.invoice.findUnique({
+          where: { id: invoiceId },
+          select: { id: true, customerPhone: true, customerName: true, grandTotal: true },
+        })
+        if (inv && !inv.customerPhone) {
+          linkedInvoiceTotal = Number(inv.grandTotal) || 0
+          shouldIncrementOrder = true
+          await prisma.invoice
+            .update({
+              where: { id: inv.id },
+              data: { customerPhone: result.to },
+            })
+            .catch(() => {})
+        }
+      }
+      await upsertClientFromPhone({
+        merchantId,
+        phone: result.to,
+        name: customerName ? String(customerName) : null,
+        orderTotal: linkedInvoiceTotal,
+        incrementOrder: shouldIncrementOrder,
+      })
+    } catch {}
+
     res.json(result)
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'فشل إرسال ملف الفاتورة عبر واتساب' })

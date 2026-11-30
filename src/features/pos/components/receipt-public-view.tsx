@@ -26,36 +26,14 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
   const targetBranchId = matchedBranch?.id || paramBranchId
   const targetMerchantId = matchedBranch?.merchantId || paramMerchantId
 
-  const readStoredInvoice = React.useCallback((): Invoice | null => {
-    try {
-      if (targetBranchId && targetMerchantId) {
-        const stored = localStorage.getItem(`pos_latest_invoice_${targetMerchantId}_${targetBranchId}`)
-        if (stored) return JSON.parse(stored)
-      }
-      if (targetBranchId) {
-        const stored = localStorage.getItem(`pos_latest_invoice_${targetBranchId}`)
-        if (stored) return JSON.parse(stored)
-      }
-      const stored = localStorage.getItem('pos_latest_invoice')
-      return stored ? JSON.parse(stored) : null
-    } catch {
-      return null
-    }
-  }, [targetBranchId, targetMerchantId])
-
   const [liveInvoice, setLiveInvoice] = React.useState<Invoice | null>(() => {
     if (!isLiveMode) {
       const fromStore = invoices.find(
         (inv) => inv.id === invoiceId || inv.invoiceNumber === invoiceId
       )
-      if (fromStore) return fromStore
-      const stored = readStoredInvoice()
-      if (stored && (stored.id === invoiceId || stored.invoiceNumber === invoiceId)) {
-        return stored
-      }
-      return null
+      return fromStore || null
     }
-    return readStoredInvoice()
+    return null
   })
   const [remoteMerchant, setRemoteMerchant] = React.useState<Merchant | null>(null)
   const [remoteBranch, setRemoteBranch] = React.useState<Branch | null>(null)
@@ -123,20 +101,10 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
     return () => clearInterval(remoteInterval)
   }, [fetchPublicInvoice, isLiveMode])
 
-  // Sync with BroadcastChannel and localStorage for instant same-device POS updates (Live mode only!)
+  // Sync with BroadcastChannel for instant same-device POS updates (Live mode only; source of truth is Supabase)
   // Specific invoice links (/receipt/:id) stay locked permanently to that customer's invoice.
   React.useEffect(() => {
     if (!isLiveMode) return
-
-    const syncFromStorage = () => {
-      const next = readStoredInvoice()
-      setLiveInvoice((prev) => {
-        if (!next && !prev) return prev
-        if (next && prev && next.id === prev.id) return prev
-        if (next) clearedManuallyRef.current = false
-        return next
-      })
-    }
 
     let bc: BroadcastChannel | null = null
     try {
@@ -159,15 +127,10 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
       }
     } catch {}
 
-    window.addEventListener('storage', syncFromStorage)
-    const interval = setInterval(syncFromStorage, 500)
-
     return () => {
       if (bc) bc.close()
-      window.removeEventListener('storage', syncFromStorage)
-      clearInterval(interval)
     }
-  }, [isLiveMode, readStoredInvoice, targetBranchId, targetMerchantId])
+  }, [isLiveMode, targetBranchId, targetMerchantId])
 
   // Resolve target invoice
   const activeInvoice: Invoice | null = React.useMemo(() => {

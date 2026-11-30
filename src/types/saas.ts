@@ -139,6 +139,7 @@ export type MerchantFeatureKey =
   | 'fastSellers'
   | 'scannerEndpoint'
   | 'instapayAnimation'
+  | 'clients'
 
 export type MerchantFeatures = Record<MerchantFeatureKey, boolean>
 
@@ -159,6 +160,22 @@ export const DEFAULT_MERCHANT_FEATURES: MerchantFeatures = {
   fastSellers: true,
   scannerEndpoint: true,
   instapayAnimation: true,
+  clients: true,
+}
+
+export interface Client {
+  id: string
+  merchantId: string
+  merchant?: { id: string; name: string }
+  name?: string | null
+  phone: string
+  whatsappName?: string | null
+  notes?: string | null
+  totalOrders: number
+  totalSpent: number
+  lastOrderAt?: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 export interface Merchant {

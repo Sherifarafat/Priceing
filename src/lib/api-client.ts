@@ -1,4 +1,4 @@
-import { Branch, Category, Merchant, Product, Offer, ServiceCategory, ServiceItem, SubService, ProductAddon, User, AuditLog, Fee, Invoice, InvoiceTemplate, ReturnPolicy } from '@/types/saas'
+import { Branch, Category, Merchant, Product, Offer, ServiceCategory, ServiceItem, SubService, ProductAddon, User, AuditLog, Fee, Invoice, InvoiceTemplate, ReturnPolicy, Client } from '@/types/saas'
 
 const BASE_URL = '/api'
 
@@ -359,8 +359,73 @@ export const api = {
       pdfBase64: string
       fileName: string
       caption?: string
+      invoiceId?: string
+      customerName?: string
     }) =>
       request<{ success: boolean; messageId?: string; to: string }>('/whatsapp/send-document', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
+
+  // Clients CRM & Bulk WhatsApp Broadcast
+  clients: {
+    list: (params?: { merchantId?: string; search?: string }) => {
+      const qs = new URLSearchParams()
+      if (params?.merchantId) qs.set('merchantId', params.merchantId)
+      if (params?.search) qs.set('search', params.search)
+      const q = qs.toString()
+      return request<Client[]>(`/clients${q ? `?${q}` : ''}`)
+    },
+    lookup: (phone: string, merchantId?: string) => {
+      const qs = new URLSearchParams({ phone })
+      if (merchantId) qs.set('merchantId', merchantId)
+      return request<{
+        phone: string
+        name: string | null
+        existingClient: Client | null
+        onWhatsApp: boolean
+        source: string | null
+      }>(`/clients/lookup?${qs.toString()}`)
+    },
+    create: (data: { name?: string; phone: string; notes?: string; merchantId?: string }) =>
+      request<Client>('/clients', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: { name?: string; phone?: string; notes?: string }) =>
+      request<Client>(`/clients/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    lookupName: (id: string) =>
+      request<{
+        found: boolean
+        name: string | null
+        source?: string | null
+        onWhatsApp?: boolean
+        client: Client
+      }>(`/clients/${id}/lookup-name`, { method: 'POST' }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/clients/${id}`, { method: 'DELETE' }),
+    bulkWhatsApp: (data: {
+      merchantId?: string
+      clientIds?: string[]
+      sendToAll?: boolean
+      message: string
+    }) =>
+      request<{
+        total: number
+        sentCount: number
+        failedCount: number
+        results: Array<{
+          clientId: string
+          phone: string
+          name: string | null
+          success: boolean
+          error?: string
+        }>
+      }>('/clients/bulk-whatsapp', {
         method: 'POST',
         body: JSON.stringify(data),
       }),
@@ -397,6 +462,31 @@ export const api = {
       request<AiChatResponseDto>('/ai/chat', {
         method: 'POST',
         body: JSON.stringify(data),
+      }),
+  },
+
+  // POS Held Orders (persisted in Supabase PostgreSQL)
+  heldOrders: {
+    list: (merchantId?: string) => {
+      const qs = merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''
+      return request<any[]>(`/held-orders${qs}`)
+    },
+    create: (data: {
+      merchantId: string
+      branchId?: string | null
+      label: string
+      cashierName?: string
+      items: any[]
+      discountPercent: number
+      total: number
+    }) =>
+      request<any>('/held-orders', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    delete: (id: string) =>
+      request<{ success: boolean; id: string }>(`/held-orders/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
       }),
   },
 }

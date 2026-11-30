@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useSaaSStore } from '@/lib/saas-store'
+import { api } from '@/lib/api-client'
 import { useDirection } from '@/context/direction-provider'
 import { PosPinScreen } from './components/pos-pin-screen'
 import { PosHeader } from './components/pos-header'
@@ -161,28 +162,22 @@ export function POSTerminalView() {
   const searchInputRef = React.useRef<HTMLInputElement>(null)
   const searchSubmitRef = React.useRef<(() => void) | null>(null)
 
-  // Held Orders (persisted per merchant in localStorage)
-  const heldStorageKey = `pos_held_orders_${activeMerchant.id}`
+  // Held Orders (persisted strictly in Supabase PostgreSQL)
   const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([])
 
-  React.useEffect(() => {
+  const refreshHeldOrders = React.useCallback(async () => {
+    if (!activeMerchant?.id) return
     try {
-      const raw = localStorage.getItem(heldStorageKey)
-      setHeldOrders(raw ? JSON.parse(raw) : [])
+      const list = await api.heldOrders.list(activeMerchant.id)
+      setHeldOrders(Array.isArray(list) ? list : [])
     } catch {
-      setHeldOrders([])
+      // Keep current state on transient network hiccup
     }
-  }, [heldStorageKey])
+  }, [activeMerchant?.id])
 
-  const persistHeldOrders = React.useCallback(
-    (next: HeldOrder[]) => {
-      setHeldOrders(next)
-      try {
-        localStorage.setItem(heldStorageKey, JSON.stringify(next))
-      } catch {}
-    },
-    [heldStorageKey]
-  )
+  React.useEffect(() => {
+    refreshHeldOrders()
+  }, [refreshHeldOrders])
 
   // Categories strictly from Portal for this merchant (and branch or global)
   const storeCategories: Category[] = React.useMemo(() => {
@@ -229,8 +224,32 @@ export function POSTerminalView() {
     return list
   }, [subServices, serviceItems, storeServiceCategories])
 
-  // Sync active branch on load
+  // Resolve locked branch when logged-in user or unlocked cashier is assigned to a specific branch
+  const lockedBranchId = React.useMemo(() => {
+    if (activeCashier?.branchId) return activeCashier.branchId
+    if (
+      currentUser.role !== 'SUPER_ADMIN' &&
+      currentUser.role !== 'MERCHANT_MANAGER' &&
+      currentUser.branchId
+    ) {
+      return currentUser.branchId
+    }
+    return null
+  }, [activeCashier?.branchId, currentUser.role, currentUser.branchId])
+
+  // Sync active branch on load or when cashier/user branch assignment changes
   React.useEffect(() => {
+    if (lockedBranchId) {
+      const assigned =
+        storeBranches.find((b) => b.id === lockedBranchId) ||
+        branches.find((b) => b.id === lockedBranchId) ||
+        null
+      if (assigned && activeBranch?.id !== assigned.id) {
+        setActiveBranch(assigned)
+      }
+      return
+    }
+
     if (storeBranches.length > 0) {
       if (!activeBranch || !storeBranches.some((b) => b.id === activeBranch.id)) {
         setActiveBranch(storeBranches[0])
@@ -238,7 +257,7 @@ export function POSTerminalView() {
     } else {
       setActiveBranch(null)
     }
-  }, [storeBranches, activeBranch])
+  }, [lockedBranchId, storeBranches, branches, activeBranch])
 
   // Fetch merchant invoice template on load
   React.useEffect(() => {
@@ -462,8 +481,8 @@ export function POSTerminalView() {
     setDiscountPercent(0)
   }
 
-  // Hold current order
-  const handleHoldOrder = (customLabel?: string) => {
+  // Hold current order (saved to Supabase)
+  const handleHoldOrder = async (customLabel?: string) => {
     if (cartItems.length === 0) return
     const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
     const discountAmount = subtotal * (discountPercent / 100)
@@ -475,70 +494,84 @@ export function POSTerminalView() {
       customLabel ||
       (isAr ? `طلب معلق #${orderNum}` : `Held Order #${orderNum}`)
 
-    const newHeld: HeldOrder = {
-      id: `hold-${Date.now()}`,
-      label,
-      createdAt: new Date().toISOString(),
-      cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
-      items: cartItems,
-      discountPercent,
-      total,
-    }
-
-    persistHeldOrders([newHeld, ...heldOrders])
-    setCartItems([])
-    setDiscountPercent(0)
-    playBeep('scan')
-    toast.success(
-      isAr ? `تم تعليق الفاتورة "${label}" بنجاح` : `Order "${label}" placed on hold`
-    )
-  }
-
-  // Resume a held order into active cart
-  const handleResumeHeldOrder = (order: HeldOrder) => {
-    let nextHeld = heldOrders.filter((o) => o.id !== order.id)
-
-    // If cashier currently has items in cart, automatically park them so zero work is lost
-    if (cartItems.length > 0) {
-      const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-      const discountAmount = subtotal * (discountPercent / 100)
-      const total = Math.max(0, subtotal - discountAmount) * 1.14
-      const autoParked: HeldOrder = {
-        id: `hold-${Date.now()}`,
-        label: isAr ? `طلب معلق تلقائياً` : `Auto-Held Order`,
-        createdAt: new Date().toISOString(),
+    try {
+      const saved = await api.heldOrders.create({
+        merchantId: activeMerchant.id,
+        branchId: activeBranch?.id || null,
+        label,
         cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
         items: cartItems,
         discountPercent,
         total,
-      }
-      nextHeld = [autoParked, ...nextHeld]
+      })
+      setHeldOrders((prev) => [saved, ...prev])
+      setCartItems([])
+      setDiscountPercent(0)
+      playBeep('scan')
+      toast.success(
+        isAr ? `تم تعليق الفاتورة "${label}" بنجاح` : `Order "${label}" placed on hold`
+      )
+    } catch (err: any) {
+      toast.error(err?.message || (isAr ? 'تعذر حفظ الفاتورة المعلقة' : 'Failed to save held order'))
     }
-
-    // Re-hydrate latest product stocks for resumed items
-    const hydratedItems = order.items.map((item) => {
-      if (item.product.id.startsWith('svc-')) return item
-      const fresh = storeProducts.find((p) => p.id === item.product.id)
-      return fresh ? { ...item, product: fresh } : item
-    })
-
-    persistHeldOrders(nextHeld)
-    setCartItems(hydratedItems)
-    setDiscountPercent(order.discountPercent || 0)
-    playBeep('scan')
-    toast.success(
-      isAr
-        ? `تم استرجاع "${order.label}" إلى السلة`
-        : `Resumed "${order.label}" into cart`
-    )
   }
 
-  // Delete a held order
-  const handleDeleteHeldOrder = (orderId: string) => {
+  // Resume a held order into active cart
+  const handleResumeHeldOrder = async (order: HeldOrder) => {
+    try {
+      // Remove resumed order from Supabase
+      await api.heldOrders.delete(order.id)
+      let nextHeld = heldOrders.filter((o) => o.id !== order.id)
+
+      // If cashier currently has items in cart, automatically park them in Supabase so zero work is lost
+      if (cartItems.length > 0) {
+        const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
+        const discountAmount = subtotal * (discountPercent / 100)
+        const total = Math.max(0, subtotal - discountAmount) * 1.14
+        const autoParked = await api.heldOrders.create({
+          merchantId: activeMerchant.id,
+          branchId: activeBranch?.id || null,
+          label: isAr ? `طلب معلق تلقائياً` : `Auto-Held Order`,
+          cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
+          items: cartItems,
+          discountPercent,
+          total,
+        })
+        nextHeld = [autoParked, ...nextHeld]
+      }
+
+      // Re-hydrate latest product stocks for resumed items
+      const hydratedItems = order.items.map((item) => {
+        if (item.product.id.startsWith('svc-')) return item
+        const fresh = storeProducts.find((p) => p.id === item.product.id)
+        return fresh ? { ...item, product: fresh } : item
+      })
+
+      setHeldOrders(nextHeld)
+      setCartItems(hydratedItems)
+      setDiscountPercent(order.discountPercent || 0)
+      playBeep('scan')
+      toast.success(
+        isAr
+          ? `تم استرجاع "${order.label}" إلى السلة`
+          : `Resumed "${order.label}" into cart`
+      )
+    } catch (err: any) {
+      toast.error(err?.message || (isAr ? 'تعذر استرجاع الطلب المعلق' : 'Failed to resume held order'))
+    }
+  }
+
+  // Delete a held order from Supabase
+  const handleDeleteHeldOrder = async (orderId: string) => {
     const target = heldOrders.find((o) => o.id === orderId)
-    persistHeldOrders(heldOrders.filter((o) => o.id !== orderId))
-    if (target) {
-      toast.info(isAr ? `تم حذف "${target.label}"` : `Deleted "${target.label}"`)
+    try {
+      await api.heldOrders.delete(orderId)
+      setHeldOrders((prev) => prev.filter((o) => o.id !== orderId))
+      if (target) {
+        toast.info(isAr ? `تم حذف "${target.label}"` : `Deleted "${target.label}"`)
+      }
+    } catch (err: any) {
+      toast.error(err?.message || (isAr ? 'تعذر حذف الطلب المعلق' : 'Failed to delete held order'))
     }
   }
 
@@ -546,7 +579,8 @@ export function POSTerminalView() {
   const handleCompleteSale = async (
     paymentMethod: PaymentMethod,
     _amountPaid: number,
-    referenceNumber?: string
+    referenceNumber?: string,
+    customer?: { name?: string; phone?: string }
   ): Promise<Invoice | null> => {
     if (!activeMerchant || !activeCashier) return null
 
@@ -605,11 +639,14 @@ export function POSTerminalView() {
       : undefined
 
     try {
+      const cleanCustomerName = customer?.name?.trim()
+      const cleanCustomerPhone = customer?.phone?.trim()
       const inv = await createInvoice({
         merchantId: activeMerchant.id,
         branchId: activeBranch?.id,
         cashierId: activeCashier.id,
-        customerName: 'عميل نقدي (Walk-in)',
+        customerName: cleanCustomerName || 'عميل نقدي (Walk-in)',
+        customerPhone: cleanCustomerPhone || undefined,
         items: invItems,
         subtotal,
         discountTotal,
@@ -620,16 +657,8 @@ export function POSTerminalView() {
         notes: formattedNotes,
       })
 
-      playBeep('success')
       fetchFromBackend().catch(() => {})
       try {
-        localStorage.setItem('pos_latest_invoice', JSON.stringify(inv))
-        if (activeMerchant?.id && activeBranch?.id) {
-          localStorage.setItem(`pos_latest_invoice_${activeMerchant.id}_${activeBranch.id}`, JSON.stringify(inv))
-        }
-        if (activeBranch?.id) {
-          localStorage.setItem(`pos_latest_invoice_${activeBranch.id}`, JSON.stringify(inv))
-        }
         const bc = new BroadcastChannel('pos_receipt_sync')
         bc.postMessage({
           type: 'UPDATE_INVOICE',
@@ -657,9 +686,18 @@ export function POSTerminalView() {
       <PosPinScreen
         merchant={activeMerchant}
         cashiers={merchantStaff}
+        branches={storeBranches}
+        defaultCashierId={currentUser.id}
         onUnlock={(cashier) => {
           playBeep('success')
           setActiveCashier(cashier)
+          if (cashier.branchId) {
+            const assigned =
+              storeBranches.find((b) => b.id === cashier.branchId) ||
+              branches.find((b) => b.id === cashier.branchId) ||
+              null
+            if (assigned) setActiveBranch(assigned)
+          }
           toast.success(
             isAr
               ? `مرحباً بك ${cashier.name}! تم فتح نقطة البيع`
@@ -689,6 +727,7 @@ export function POSTerminalView() {
           merchant={activeMerchant}
           branch={activeBranch}
           branches={storeBranches}
+          isBranchLocked={Boolean(lockedBranchId)}
           cashier={activeCashier}
           catalogMode={catalogMode}
           searchQuery={searchQuery}
@@ -762,13 +801,6 @@ export function POSTerminalView() {
           setCartItems([])
           setDiscountPercent(0)
           try {
-            localStorage.removeItem('pos_latest_invoice')
-            if (activeMerchant?.id && activeBranch?.id) {
-              localStorage.removeItem(`pos_latest_invoice_${activeMerchant.id}_${activeBranch.id}`)
-            }
-            if (activeBranch?.id) {
-              localStorage.removeItem(`pos_latest_invoice_${activeBranch.id}`)
-            }
             const bc = new BroadcastChannel('pos_receipt_sync')
             bc.postMessage({
               type: 'CLEAR_INVOICE',
