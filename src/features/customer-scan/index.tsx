@@ -241,8 +241,6 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
 
   const isMerchantScoped = Boolean(qrToken || merchantId)
 
-  const storageKey = `guest_shopping_session_${branch?.id || 'unknown'}`
-
   // ── UI state ────────────────────────────────────────────────────────────────
   const [shoppingList, setShoppingList] = React.useState<ShoppingItem[]>([])
   const [camPhase, setCamPhase] = React.useState<'idle' | 'starting' | 'active' | 'error'>('idle')
