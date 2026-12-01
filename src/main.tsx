@@ -87,6 +87,13 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// Register Offline-First Service Worker so POS keeps loading even if refreshed without internet
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}
+
 // Render the app
 const rootElement = document.getElementById('root')!
 if (!rootElement.innerHTML) {

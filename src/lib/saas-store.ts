@@ -23,7 +23,20 @@ import {
   InvoiceTemplate,
   InvoiceStatus,
 } from '@/types/saas'
-import { api } from './api-client'
+import { api, isOfflineNetworkError } from './api-client'
+import {
+  applyOfflineInvoiceToSnapshot,
+  enqueueOfflineOp,
+  generateClientOpId,
+  generateOfflineInvoiceNumber,
+  listOfflineOps,
+  loadPosSnapshot,
+  savePosSnapshot,
+} from './pos-offline-db'
+import {
+  registerOfflineSyncCallback,
+  useOfflineSyncStore,
+} from './pos-offline-sync'
 
 // Initial Seed Data
 const initialMerchantTypes: MerchantType[] = [
@@ -99,6 +112,8 @@ const initialSubServices: SubService[] = []
 const initialProductAddons: ProductAddon[] = []
 
 export interface SaaSState {
+  isLoadingData: boolean
+  hasLoadedOnce: boolean
   currentUser: User
   merchantTypes: MerchantType[]
   currencies: Currency[]
@@ -277,6 +292,8 @@ if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined')
 }
 
 export const useSaaSStore = create<SaaSState>()((set, get) => ({
+      isLoadingData: true,
+      hasLoadedOnce: false,
       currentUser: initialUsers[0], // Default Super Admin until authenticated user syncs
       merchantTypes: initialMerchantTypes,
       currencies: initialCurrencies,
@@ -1715,12 +1732,16 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
       },
 
       createInvoice: async (data) => {
-        const tempId = `inv-${Date.now()}`
+        const clientOpId = generateClientOpId()
+        const tempId = `off-inv-${clientOpId}`
         const now = new Date().toISOString()
+        const offlineNumber = generateOfflineInvoiceNumber()
+        const merchantId = data.merchantId || get().currentUser.merchantId || ''
+
         const tempInvoice: Invoice = {
           id: tempId,
-          invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
-          merchantId: data.merchantId || get().currentUser.merchantId || '',
+          invoiceNumber: offlineNumber,
+          merchantId,
           branchId: data.branchId || null,
           customerName: data.customerName || null,
           customerPhone: data.customerPhone || null,
@@ -1736,12 +1757,12 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
           items: (data.items || []).map((it: any, idx: number) => ({
             id: `item-${tempId}-${idx}`,
             invoiceId: tempId,
-            productId: it.productId,
-            productName: it.productName,
-            barcode: it.barcode,
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            totalPrice: it.totalPrice,
+            productId: it.productId || null,
+            productName: it.productName || it.name || 'Product',
+            barcode: it.barcode || '',
+            quantity: Number(it.quantity) || 1,
+            unitPrice: Number(it.unitPrice) || 0,
+            totalPrice: Number(it.totalPrice ?? it.total) || 0,
             feeIds: it.feeIds,
             createdAt: now,
           })),
@@ -1751,38 +1772,90 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
           updatedAt: now,
         }
 
+        const soldByProduct = new Map<string, number>()
+        for (const it of data.items || []) {
+          if (it?.productId) {
+            const q = Math.max(1, Number(it.quantity) || 1)
+            soldByProduct.set(it.productId, (soldByProduct.get(it.productId) || 0) + q)
+          }
+        }
+
+        const applyStockDeduction = (prods: Product[]) =>
+          soldByProduct.size > 0
+            ? prods.map((p) => {
+                const sold = soldByProduct.get(p.id)
+                if (!sold) return p
+                return { ...p, stocks: Math.max(0, (p.stocks ?? 0) - sold) }
+              })
+            : prods
+
         set((state) => ({
           invoices: [tempInvoice, ...state.invoices],
         }))
 
-        try {
-          const saved = await api.invoices.create(data)
-          if (saved && saved.id) {
-            // Deduct sold product quantities from local Zustand inventory immediately
-            const soldByProduct = new Map<string, number>()
-            for (const it of data.items || []) {
-              if (it?.productId) {
-                const q = Math.max(1, Number(it.quantity) || 1)
-                soldByProduct.set(it.productId, (soldByProduct.get(it.productId) || 0) + q)
-              }
-            }
+        const commitOfflineInvoice = async (): Promise<Invoice> => {
+          set((state) => ({
+            products: applyStockDeduction(state.products),
+          }))
 
+          await enqueueOfflineOp({
+            clientOpId,
+            type: 'CREATE_INVOICE',
+            merchantId,
+            branchId: data.branchId || null,
+            createdAt: now,
+            status: 'PENDING',
+            retryCount: 0,
+            lastError: null,
+            offlineInvoiceId: tempId,
+            offlineInvoiceNumber: offlineNumber,
+            grandTotal: Number(data.grandTotal) || 0,
+            itemCount: Array.isArray(data.items) ? data.items.length : 0,
+            payload: {
+              ...data,
+              merchantId,
+              clientOpId,
+              issuedAt: now,
+            },
+          })
+
+          await applyOfflineInvoiceToSnapshot(tempInvoice)
+          useOfflineSyncStore.getState().markOffline()
+          await useOfflineSyncStore.getState().refreshQueue()
+          notifyInventorySync('PRODUCTS_UPDATED')
+          return tempInvoice
+        }
+
+        // Fast-path when browser already knows it's offline (0ms checkout, no waiting for timeout!)
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return commitOfflineInvoice()
+        }
+
+        try {
+          const saved = await api.invoices.create({
+            ...data,
+            merchantId,
+            clientOpId,
+            issuedAt: now,
+          })
+          if (saved && saved.id) {
             set((state) => ({
               invoices: state.invoices.map((inv) => (inv.id === tempId ? saved : inv)),
-              products:
-                soldByProduct.size > 0
-                  ? state.products.map((p) => {
-                      const sold = soldByProduct.get(p.id)
-                      if (!sold) return p
-                      return { ...p, stocks: Math.max(0, (p.stocks ?? 0) - sold) }
-                    })
-                  : state.products,
+              products: applyStockDeduction(state.products),
             }))
+            savePosSnapshot({
+              products: get().products,
+              invoices: get().invoices,
+            }).catch(() => {})
+            useOfflineSyncStore.getState().markOnline()
             notifyInventorySync('PRODUCTS_UPDATED')
             return saved
           }
         } catch (err: any) {
-          // Roll back optimistic invoice and propagate stock/validation errors to caller
+          if (isOfflineNetworkError(err)) {
+            return commitOfflineInvoice()
+          }
+          // Real server business error (e.g. 400 out of stock online) -> roll back & propagate
           set((state) => ({
             invoices: state.invoices.filter((inv) => inv.id !== tempId),
           }))
@@ -1954,6 +2027,40 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
       },
 
       fetchFromBackend: async () => {
+        if (!get().hasLoadedOnce) {
+          set({ isLoadingData: true })
+        }
+
+        const hydrateFromOfflineCache = async () => {
+          const snap = await loadPosSnapshot()
+          if (!snap) return
+          set((state) => ({
+            merchants: state.merchants.length > 0 ? state.merchants : snap.merchants,
+            branches: state.branches.length > 0 ? state.branches : snap.branches,
+            categories: state.categories.length > 0 ? state.categories : snap.categories,
+            products: state.products.length > 0 ? state.products : snap.products,
+            serviceCategories:
+              state.serviceCategories.length > 0 ? state.serviceCategories : snap.serviceCategories,
+            serviceItems: state.serviceItems.length > 0 ? state.serviceItems : snap.serviceItems,
+            subServices: state.subServices.length > 0 ? state.subServices : snap.subServices,
+            productAddons:
+              state.productAddons.length > 0 ? state.productAddons : snap.productAddons,
+            users: state.users.length > 0 ? state.users : snap.users,
+            fees: state.fees.length > 0 ? state.fees : snap.fees,
+            offers: state.offers.length > 0 ? state.offers : snap.offers,
+            invoices: state.invoices.length > 0 ? state.invoices : snap.invoices,
+            invoiceTemplate: state.invoiceTemplate || snap.invoiceTemplate,
+          }))
+        }
+
+        // If browser is explicitly offline, hydrate immediately from IndexedDB snapshot without waiting
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          useOfflineSyncStore.getState().markOffline()
+          await hydrateFromOfflineCache()
+          set({ isLoadingData: false, hasLoadedOnce: true })
+          return
+        }
+
         try {
           const [
             merchants,
@@ -1970,6 +2077,7 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
             invoices,
             template,
             auditLogs,
+            clients,
           ] = await Promise.all([
             api.merchants.list().catch(() => null),
             api.branches.list().catch(() => null),
@@ -1985,7 +2093,20 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
             api.invoices.list().catch(() => null),
             api.invoices.getTemplate().catch(() => null),
             api.reports.getAuditLogs().catch(() => null),
+            api.clients.list().catch(() => null),
           ])
+
+          // Detect complete backend/Supabase outage
+          const allCoreFailed =
+            merchants === null && branches === null && products === null && invoices === null
+          if (allCoreFailed) {
+            useOfflineSyncStore.getState().markOffline()
+            await hydrateFromOfflineCache()
+            set({ isLoadingData: false, hasLoadedOnce: true })
+            return
+          }
+
+          useOfflineSyncStore.getState().markOnline()
 
           const normalizedMerchants = Array.isArray(merchants)
             ? merchants.map((m: any) => {
@@ -2000,11 +2121,76 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
               })
             : null
 
+          // Preserve any still-pending offline invoices & their stock deductions until sync finishes
+          const queuedOps = await listOfflineOps()
+          const pendingInvOps = queuedOps.filter((op) => op.type === 'CREATE_INVOICE')
+          const pendingStockByProduct = new Map<string, number>()
+          const pendingOfflineInvoices: Invoice[] = []
+
+          for (const op of pendingInvOps) {
+            const p = op.payload || {}
+            for (const it of p.items || []) {
+              if (it?.productId) {
+                const q = Math.max(1, Number(it.quantity) || 1)
+                pendingStockByProduct.set(
+                  it.productId,
+                  (pendingStockByProduct.get(it.productId) || 0) + q
+                )
+              }
+            }
+            pendingOfflineInvoices.push({
+              id: op.offlineInvoiceId || `off-inv-${op.clientOpId}`,
+              invoiceNumber: op.offlineInvoiceNumber || `OFF-${op.clientOpId.slice(0, 6)}`,
+              merchantId: op.merchantId,
+              branchId: op.branchId || null,
+              customerName: p.customerName || null,
+              customerPhone: p.customerPhone || null,
+              customerTaxNo: p.customerTaxNo || null,
+              paymentMethod: p.paymentMethod || 'CASH',
+              status: p.status || 'PAID',
+              subtotal: Number(p.subtotal) || 0,
+              taxTotal: Number(p.taxTotal) || 0,
+              feesTotal: Number(p.feesTotal) || 0,
+              discountTotal: Number(p.discountTotal) || 0,
+              grandTotal: Number(p.grandTotal) || 0,
+              appliedFees: p.appliedFees,
+              items: (p.items || []).map((it: any, idx: number) => ({
+                id: `item-${op.clientOpId}-${idx}`,
+                invoiceId: op.offlineInvoiceId || `off-inv-${op.clientOpId}`,
+                productId: it.productId || null,
+                productName: it.productName || it.name || 'Product',
+                barcode: it.barcode || '',
+                quantity: Number(it.quantity) || 1,
+                unitPrice: Number(it.unitPrice) || 0,
+                totalPrice: Number(it.totalPrice ?? it.total) || 0,
+                createdAt: op.createdAt,
+              })),
+              notes: p.notes,
+              issuedAt: p.issuedAt || op.createdAt,
+              createdAt: op.createdAt,
+              updatedAt: op.createdAt,
+            })
+          }
+
+          const adjustedProducts = Array.isArray(products)
+            ? pendingStockByProduct.size > 0
+              ? products.map((p) => {
+                  const pendingQty = pendingStockByProduct.get(p.id)
+                  if (!pendingQty) return p
+                  return { ...p, stocks: Math.max(0, (p.stocks ?? 0) - pendingQty) }
+                })
+              : products
+            : null
+
+          const mergedInvoices = Array.isArray(invoices)
+            ? [...pendingOfflineInvoices.reverse(), ...invoices]
+            : null
+
           set((state) => ({
             merchants: normalizedMerchants !== null ? normalizedMerchants : state.merchants,
             branches: Array.isArray(branches) ? branches : state.branches,
             categories: Array.isArray(categories) ? categories : state.categories,
-            products: Array.isArray(products) ? products : state.products,
+            products: adjustedProducts !== null ? adjustedProducts : state.products,
             serviceCategories: Array.isArray(scats) ? scats : state.serviceCategories,
             serviceItems: Array.isArray(sitems) ? sitems : state.serviceItems,
             subServices: Array.isArray(ssubs) ? ssubs : state.subServices,
@@ -2017,12 +2203,35 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
               : state.users,
             fees: Array.isArray(fees) ? fees : state.fees,
             offers: Array.isArray(offers) ? offers : state.offers,
-            invoices: Array.isArray(invoices) ? invoices : state.invoices,
+            invoices: mergedInvoices !== null ? mergedInvoices : state.invoices,
             invoiceTemplate: template !== null ? template : state.invoiceTemplate,
             auditLogs: Array.isArray(auditLogs) ? auditLogs : state.auditLogs,
           }))
+
+          // Persist clean verified POS snapshot into IndexedDB for instant offline continuity
+          const nextState = get()
+          savePosSnapshot({
+            merchants: nextState.merchants,
+            branches: nextState.branches,
+            categories: nextState.categories,
+            products: nextState.products,
+            serviceCategories: nextState.serviceCategories,
+            serviceItems: nextState.serviceItems,
+            subServices: nextState.subServices,
+            productAddons: nextState.productAddons,
+            users: nextState.users,
+            fees: nextState.fees,
+            offers: nextState.offers,
+            invoices: nextState.invoices,
+            invoiceTemplate: nextState.invoiceTemplate,
+            ...(Array.isArray(clients) ? { clients } : {}),
+          }).catch(() => {})
         } catch (error) {
-          console.warn('Backend sync failed:', error)
+          console.warn('Backend sync failed — hydrating from offline snapshot:', error)
+          useOfflineSyncStore.getState().markOffline()
+          await hydrateFromOfflineCache()
+        } finally {
+          set({ isLoadingData: false, hasLoadedOnce: true })
         }
       },
 
@@ -2051,3 +2260,6 @@ export const useSaaSStore = create<SaaSState>()((set, get) => ({
         })
       },
 }))
+
+// Automatically refresh live Supabase state whenever offline POS queue finishes syncing
+registerOfflineSyncCallback(() => useSaaSStore.getState().fetchFromBackend())

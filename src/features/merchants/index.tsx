@@ -77,6 +77,7 @@ import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { useSaaSStore } from '@/lib/saas-store'
 import { api } from '@/lib/api-client'
 import {
@@ -214,6 +215,8 @@ export function MerchantsView() {
     updateMerchant,
     setMerchantStatus,
     switchUser,
+    isLoadingData,
+    hasLoadedOnce,
   } = useSaaSStore()
 
   // Modal State
@@ -481,7 +484,9 @@ export function MerchantsView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredMerchants.length === 0 ? (
+                {isLoadingData && !hasLoadedOnce && merchants.length === 0 ? (
+                  <TableLoadingRows cols={7} rows={5} />
+                ) : filteredMerchants.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className='h-48 text-center text-muted-foreground text-xs'>
                       <Store className='size-8 mx-auto mb-2 opacity-20' />

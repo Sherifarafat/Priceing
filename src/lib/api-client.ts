@@ -1,37 +1,130 @@
 import { Branch, Category, Merchant, Product, Offer, ServiceCategory, ServiceItem, SubService, ProductAddon, User, AuditLog, Fee, Invoice, InvoiceTemplate, ReturnPolicy, Client } from '@/types/saas'
+import { useGlobalLoadingStore } from './loading-store'
 
 const BASE_URL = '/api'
 
 function getAuthHeader(): Record<string, string> {
-  const token = localStorage.getItem('saas_auth_token')
+  const isPosContext =
+    typeof window !== 'undefined' &&
+    (window.location.pathname.startsWith('/pos') ||
+      Boolean(window.sessionStorage.getItem('pos_standalone_lock_merchant_id')))
+  const posToken =
+    typeof window !== 'undefined' ? window.sessionStorage.getItem('pos_auth_token') : null
+  const token = (isPosContext && posToken) || localStorage.getItem('saas_auth_token')
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export class ApiError extends Error {
+  status: number
+  isOffline: boolean
+
+  constructor(message: string, status = 0, isOffline = false) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.isOffline = isOffline
+  }
+}
+
+export function isOfflineNetworkError(err: unknown): boolean {
+  if (!err) return false
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
+  if (err instanceof ApiError) return err.isOffline
+  const anyErr = err as any
+  if (anyErr?.isOffline === true) return true
+  if (anyErr?.name === 'AbortError' || anyErr?.name === 'TypeError') return true
+  const status = Number(anyErr?.status || 0)
+  if (status === 0 && typeof anyErr?.message === 'string') {
+    const m = anyErr.message.toLowerCase()
+    if (
+      m.includes('failed to fetch') ||
+      m.includes('networkerror') ||
+      m.includes('network request failed') ||
+      m.includes('load failed') ||
+      m.includes('timed out') ||
+      m.includes('database unreachable') ||
+      m.includes("can't reach database server")
+    ) {
+      return true
+    }
+  }
+  if (status === 502 || status === 503 || status === 504) return true
+  return false
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit & { silent?: boolean } = {},
+  timeoutMs = 12000
+): Promise<T> {
+  const { silent = false, ...fetchOptions } = options
+  const method = (fetchOptions.method || 'GET').toUpperCase()
+  const isMutation = method !== 'GET' && method !== 'HEAD'
+
   const headers = {
     'Content-Type': 'application/json',
     ...getAuthHeader(),
-    ...options.headers,
+    ...fetchOptions.headers,
   }
 
-  const res = await fetch(`${BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  })
+  const controller = new AbortController()
+  const timer = typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), timeoutMs) : null
 
-  if (!res.ok) {
-    let errorMsg = 'An error occurred'
-    try {
-      const data = await res.json()
-      errorMsg = data.error || errorMsg
-    } catch {}
-    throw new Error(errorMsg)
+  if (!silent) {
+    useGlobalLoadingStore.getState().startRequest(isMutation)
   }
 
-  return res.json()
+  try {
+    const res = await fetch(`${BASE_URL}${endpoint}`, {
+      ...fetchOptions,
+      headers,
+      signal: fetchOptions.signal || controller.signal,
+    })
+
+    if (!res.ok) {
+      let errorMsg = `HTTP ${res.status}`
+      let isOffline = res.status === 502 || res.status === 503 || res.status === 504
+      try {
+        const data = await res.json()
+        if (data?.error) errorMsg = data.error
+        if (data?.offline === true) isOffline = true
+        const low = String(errorMsg).toLowerCase()
+        if (
+          low.includes("can't reach database server") ||
+          low.includes('database unreachable') ||
+          low.includes('econnrefused') ||
+          low.includes('etimedout') ||
+          low.includes('enotfound')
+        ) {
+          isOffline = true
+        }
+      } catch {}
+      throw new ApiError(errorMsg, res.status, isOffline)
+    }
+
+    return await res.json()
+  } catch (err: any) {
+    if (err instanceof ApiError) throw err
+    const isAbort = err?.name === 'AbortError'
+    throw new ApiError(
+      isAbort ? 'Request timed out (Offline)' : err?.message || 'Network unavailable',
+      0,
+      true
+    )
+  } finally {
+    if (timer !== null) window.clearTimeout(timer)
+    if (!silent) {
+      useGlobalLoadingStore.getState().endRequest(isMutation)
+    }
+  }
 }
 
 export const api = {
+  // Health & Connectivity (silent background probe)
+  health: {
+    checkDb: () => request<{ ok: boolean; db: string; timestamp?: string }>('/health/db', { silent: true }, 4000),
+  },
+
   // Auth
   auth: {
     login: (credentials: { username: string; password: string }) =>
@@ -460,6 +553,31 @@ export const api = {
       model?: string
     }) =>
       request<AiChatResponseDto>('/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
+
+  // POS Standalone Bootstrap & PIN Auth (Merchant-Isolated)
+  pos: {
+    bootstrap: (merchantId: string) =>
+      request<{
+        merchant: Merchant
+        branches: Branch[]
+        categories: Category[]
+        products: Product[]
+        users: User[]
+        fees: Fee[]
+        offers: Offer[]
+        invoiceTemplate: InvoiceTemplate | null
+        clients: Client[]
+        heldOrders: any[]
+        serviceCategories: ServiceCategory[]
+        serviceItems: ServiceItem[]
+        subServices: SubService[]
+      }>(`/pos/bootstrap/${encodeURIComponent(merchantId)}`),
+    pinLogin: (data: { merchantId: string; userId: string; pin: string }) =>
+      request<{ token: string; user: User }>('/pos/pin-login', {
         method: 'POST',
         body: JSON.stringify(data),
       }),

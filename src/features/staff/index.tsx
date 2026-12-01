@@ -63,6 +63,7 @@ import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { useSaaSStore } from '@/lib/saas-store'
 import { api } from '@/lib/api-client'
 import { useAuthStore } from '@/stores/auth-store'
@@ -220,6 +221,8 @@ export function StaffManagementView() {
   const navigate = useNavigate()
   const { auth } = useAuthStore()
   const {
+    isLoadingData,
+    hasLoadedOnce,
     currentUser,
     merchants,
     branches,
@@ -513,7 +516,9 @@ export function StaffManagementView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredUsers.length === 0 ? (
+                {isLoadingData && !hasLoadedOnce && users.length === 0 ? (
+                  <TableLoadingRows cols={6} rows={5} />
+                ) : filteredUsers.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='h-40 text-center text-muted-foreground text-xs'>
                       <Users className='size-8 mx-auto mb-2 opacity-25' />

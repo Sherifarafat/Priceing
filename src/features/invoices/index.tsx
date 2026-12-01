@@ -14,10 +14,19 @@ import {
   CreditCard,
   Coins,
   ChevronRight,
+  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   RotateCcw,
   ShieldCheck,
   Loader2,
   Zap,
+  SlidersHorizontal,
+  X,
+  Store,
+  Split,
+  Download,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -48,25 +57,36 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { PosShortcutButton } from '@/components/pos-shortcut-button'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 import { api } from '@/lib/api-client'
+import { exportRowsToCsv, exportRowsToExcel } from '@/lib/export-utils'
 import { PosReturnModal } from '@/features/pos/components/pos-return-modal'
 import { InvoiceDetailsSideSheet } from './components/invoice-details-side-sheet'
+import { LimeDateRangePicker, type DateRangeValue } from './components/lime-date-range-picker'
 import { Invoice, InvoiceStatus, InvoicePaymentMethod, ReturnPolicy } from '@/types/saas'
 import { toast } from 'sonner'
 
 export function InvoicesView() {
   const { isAr, dir, t } = useLang()
   const {
+    isLoadingData,
+    hasLoadedOnce,
     invoices,
     merchants,
     branches,
@@ -84,11 +104,20 @@ export function InvoicesView() {
   const isSuperAdmin = currentUser.role === 'SUPER_ADMIN'
   const merchantId = currentUser.merchantId || merchants[0]?.id || ''
 
-  // Filters
+  // Comprehensive Filters (every field in an invoice)
   const [selectedMerchantId, setSelectedMerchantId] = React.useState('all')
   const [selectedBranchId, setSelectedBranchId] = React.useState('all')
   const [selectedStatus, setSelectedStatus] = React.useState('all')
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = React.useState('all')
+  const [selectedDayOfWeek, setSelectedDayOfWeek] = React.useState('all')
+  const [selectedProductFilter, setSelectedProductFilter] = React.useState('all')
+  const [dateRange, setDateRange] = React.useState<DateRangeValue>({ from: null, to: null })
+  const [minAmount, setMinAmount] = React.useState('')
+  const [maxAmount, setMaxAmount] = React.useState('')
   const [searchQuery, setSearchQuery] = React.useState('')
+  const [showMoreFilters, setShowMoreFilters] = React.useState(false)
+  const [currentPage, setCurrentPage] = React.useState(1)
+  const [pageSize, setPageSize] = React.useState(10)
 
   // Dialogs
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
@@ -303,7 +332,63 @@ export function InvoicesView() {
     }
   }
 
-  // Filter invoices
+  // Unique product/item names appearing in scoped invoices for the Product filter dropdown
+  const filterableProductOptions = React.useMemo(() => {
+    const names = new Set<string>()
+    for (const inv of invoices || []) {
+      const matchM = isSuperAdmin
+        ? selectedMerchantId === 'all' || inv.merchantId === selectedMerchantId
+        : inv.merchantId === merchantId
+      if (!matchM) continue
+      for (const it of inv.items || []) {
+        if (it.productName?.trim()) names.add(it.productName.trim())
+      }
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b))
+  }, [invoices, isSuperAdmin, selectedMerchantId, merchantId])
+
+  const activeFilterCount = React.useMemo(() => {
+    let count = 0
+    if (searchQuery.trim()) count++
+    if (isSuperAdmin && selectedMerchantId !== 'all') count++
+    if (!currentUser.branchId && selectedBranchId !== 'all') count++
+    if (selectedStatus !== 'all') count++
+    if (selectedPaymentMethod !== 'all') count++
+    if (selectedDayOfWeek !== 'all') count++
+    if (selectedProductFilter !== 'all') count++
+    if (dateRange.from || dateRange.to) count++
+    if (minAmount.trim() !== '') count++
+    if (maxAmount.trim() !== '') count++
+    return count
+  }, [
+    searchQuery,
+    isSuperAdmin,
+    selectedMerchantId,
+    currentUser.branchId,
+    selectedBranchId,
+    selectedStatus,
+    selectedPaymentMethod,
+    selectedDayOfWeek,
+    selectedProductFilter,
+    dateRange,
+    minAmount,
+    maxAmount,
+  ])
+
+  const resetAllFilters = () => {
+    setSelectedMerchantId('all')
+    setSelectedBranchId('all')
+    setSelectedStatus('all')
+    setSelectedPaymentMethod('all')
+    setSelectedDayOfWeek('all')
+    setSelectedProductFilter('all')
+    setDateRange({ from: null, to: null })
+    setMinAmount('')
+    setMaxAmount('')
+    setSearchQuery('')
+  }
+
+  // Filter invoices across ALL invoice attributes
   const filteredInvoices = (invoices || []).filter((inv) => {
     const matchesMerchant = isSuperAdmin
       ? selectedMerchantId === 'all' || inv.merchantId === selectedMerchantId
@@ -316,16 +401,112 @@ export function InvoicesView() {
     const matchesStatus =
       selectedStatus === 'all' || inv.status === selectedStatus
 
-    const matchesSearch =
-      inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (inv.customerName && inv.customerName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (inv.customerPhone && inv.customerPhone.includes(searchQuery))
+    const matchesPayment =
+      selectedPaymentMethod === 'all' ||
+      inv.paymentMethod === selectedPaymentMethod ||
+      (selectedPaymentMethod === 'QR' && (inv.paymentMethod === 'QR' || inv.paymentMethod === 'QR_SCAN'))
 
-    return matchesMerchant && matchesBranch && matchesStatus && matchesSearch
+    const invDate = new Date(inv.issuedAt)
+
+    // Day of week filter (0 = Sunday ... 6 = Saturday)
+    const matchesDayOfWeek =
+      selectedDayOfWeek === 'all' || String(invDate.getDay()) === selectedDayOfWeek
+
+    // Inclusive Date Range filter (From 00:00:00 -> To 23:59:59.999)
+    let matchesDateRange = true
+    if (dateRange.from || dateRange.to) {
+      const startRef = dateRange.from || dateRange.to!
+      const endRef = dateRange.to || dateRange.from!
+      const startTs = new Date(
+        startRef.getFullYear(),
+        startRef.getMonth(),
+        startRef.getDate(),
+        0,
+        0,
+        0,
+        0
+      ).getTime()
+      const endTs = new Date(
+        endRef.getFullYear(),
+        endRef.getMonth(),
+        endRef.getDate(),
+        23,
+        59,
+        59,
+        999
+      ).getTime()
+      const invTs = invDate.getTime()
+      matchesDateRange = invTs >= startTs && invTs <= endTs
+    }
+
+    // Product / Item filter
+    const matchesProduct =
+      selectedProductFilter === 'all' ||
+      (inv.items || []).some((it) => it.productName?.trim() === selectedProductFilter)
+
+    // Amount range filter
+    const totalNum = Number(inv.grandTotal || 0)
+    const minVal = minAmount.trim() !== '' ? parseFloat(minAmount) : null
+    const maxVal = maxAmount.trim() !== '' ? parseFloat(maxAmount) : null
+    const matchesMin = minVal === null || Number.isNaN(minVal) || totalNum >= minVal
+    const matchesMax = maxVal === null || Number.isNaN(maxVal) || totalNum <= maxVal
+
+    // Universal Search across invoice #, customer name/phone/taxNo, notes/ref, returnReason, item names & barcodes
+    const q = searchQuery.trim().toLowerCase()
+    const branchObj = branches.find((b) => b.id === inv.branchId)
+    const matchesSearch =
+      !q ||
+      inv.invoiceNumber.toLowerCase().includes(q) ||
+      (inv.customerName && inv.customerName.toLowerCase().includes(q)) ||
+      (inv.customerPhone && inv.customerPhone.toLowerCase().includes(q)) ||
+      (inv.customerTaxNo && inv.customerTaxNo.toLowerCase().includes(q)) ||
+      (inv.notes && inv.notes.toLowerCase().includes(q)) ||
+      (inv.returnReason && inv.returnReason.toLowerCase().includes(q)) ||
+      (branchObj?.name && branchObj.name.toLowerCase().includes(q)) ||
+      (inv.items || []).some(
+        (it) =>
+          (it.productName && it.productName.toLowerCase().includes(q)) ||
+          (it.barcode && it.barcode.toLowerCase().includes(q))
+      )
+
+    return (
+      matchesMerchant &&
+      matchesBranch &&
+      matchesStatus &&
+      matchesPayment &&
+      matchesDayOfWeek &&
+      matchesDateRange &&
+      matchesProduct &&
+      matchesMin &&
+      matchesMax &&
+      matchesSearch
+    )
   })
+
+  // Reset to page 1 whenever filters or page size change
+  React.useEffect(() => {
+    setCurrentPage(1)
+  }, [
+    selectedMerchantId,
+    selectedBranchId,
+    selectedStatus,
+    selectedPaymentMethod,
+    selectedDayOfWeek,
+    selectedProductFilter,
+    dateRange.from,
+    dateRange.to,
+    minAmount,
+    maxAmount,
+    searchQuery,
+    pageSize,
+  ])
 
   // KPI Calculations (Net revenue accounts for refundedTotal)
   const totalCount = filteredInvoices.length
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+  const safePage = Math.min(currentPage, totalPages)
+  const startIdx = (safePage - 1) * pageSize
+  const paginatedInvoices = filteredInvoices.slice(startIdx, startIdx + pageSize)
   const totalRefunded = filteredInvoices.reduce((sum, inv) => sum + Number(inv.refundedTotal || 0), 0)
   const totalRevenue = filteredInvoices.reduce(
     (sum, inv) => sum + Math.max(0, Number(inv.grandTotal || 0) - Number(inv.refundedTotal || 0)),
@@ -401,6 +582,12 @@ export function InvoicesView() {
             <QrCode className='size-3.5 text-foreground' /> QR
           </span>
         )
+      case 'SPLIT':
+        return (
+          <span className='inline-flex items-center gap-1 text-xs text-foreground font-medium'>
+            <Split className='size-3.5 text-foreground' /> {t('مقسّم', 'Split')}
+          </span>
+        )
       default:
         return <span className='text-xs font-medium'>{method}</span>
     }
@@ -408,6 +595,106 @@ export function InvoicesView() {
 
   const handlePrint = () => {
     window.print()
+  }
+
+  const handleExportInvoices = (format: 'excel' | 'csv') => {
+    if (filteredInvoices.length === 0) {
+      toast.error(
+        t('لا توجد فواتير في الفيو الحالي لتصديرها', 'No invoices in the current filtered view to export')
+      )
+      return
+    }
+
+    const headers = isAr
+      ? [
+          'رقم الفاتورة',
+          'اليوم',
+          'التاريخ',
+          'الوقت',
+          'اسم العميل',
+          'رقم الهاتف',
+          'الفرع',
+          ...(isSuperAdmin ? ['المتجر'] : []),
+          'طريقة الدفع',
+          'الأصناف',
+          'المجموع الفرعي',
+          'الضريبة',
+          'الخصم',
+          'الإجمالي',
+          'المسترد',
+          'الصافي',
+          'الحالة',
+          'ملاحظات / مرجع',
+        ]
+      : [
+          'Invoice #',
+          'Day',
+          'Date',
+          'Time',
+          'Customer Name',
+          'Customer Phone',
+          'Branch',
+          ...(isSuperAdmin ? ['Merchant'] : []),
+          'Payment Method',
+          'Items',
+          'Subtotal',
+          'Tax',
+          'Discount',
+          'Grand Total',
+          'Refunded',
+          'Net Total',
+          'Status',
+          'Notes / Ref',
+        ]
+
+    const rows = filteredInvoices.map((inv) => {
+      const d = new Date(inv.issuedAt)
+      const dayName = d.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { weekday: 'long' })
+      const dateStr = d.toLocaleDateString('en-GB')
+      const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+      const branchName = branches.find((b) => b.id === inv.branchId)?.name || (isAr ? 'الفرع الرئيسي' : 'Main Branch')
+      const merchantName = merchants.find((m) => m.id === inv.merchantId)?.name || '—'
+      const itemsText = (inv.items || [])
+        .map((it) => `${it.productName} x${it.quantity}`)
+        .join(' | ')
+      const refunded = Number(inv.refundedTotal || 0)
+      const grand = Number(inv.grandTotal || 0)
+      const net = Math.max(0, grand - refunded)
+
+      return [
+        inv.invoiceNumber,
+        dayName,
+        dateStr,
+        timeStr,
+        inv.customerName || (isAr ? 'عميل نقدي' : 'Walk-in'),
+        inv.customerPhone || '',
+        branchName,
+        ...(isSuperAdmin ? [merchantName] : []),
+        inv.paymentMethod,
+        itemsText,
+        Number(inv.subtotal || 0).toFixed(2),
+        Number(inv.taxTotal || 0).toFixed(2),
+        Number(inv.discountTotal || 0).toFixed(2),
+        grand.toFixed(2),
+        refunded.toFixed(2),
+        net.toFixed(2),
+        inv.status,
+        inv.notes || '',
+      ]
+    })
+
+    if (format === 'excel') {
+      exportRowsToExcel('invoices', 'Invoices', headers, rows, isAr)
+    } else {
+      exportRowsToCsv('invoices', headers, rows)
+    }
+
+    toast.success(
+      t(
+        `تم تصدير ${filteredInvoices.length} فاتورة حسب الفيو الحالي بنجاح ✓`,
+        `Exported ${filteredInvoices.length} invoices from current view ✓`
+      )
+    )
   }
 
   return (
@@ -447,6 +734,33 @@ export function InvoicesView() {
             </p>
           </div>
           <div className='flex items-center gap-2 shrink-0 flex-wrap'>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type='button' variant='outline' className='gap-2 cursor-pointer'>
+                  <Download className='size-4 text-emerald-600 dark:text-[#3EEA85]' />
+                  <span>
+                    {t(`تصدير (${filteredInvoices.length})`, `Export (${filteredInvoices.length})`)}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end'>
+                <DropdownMenuItem
+                  onClick={() => handleExportInvoices('excel')}
+                  className='gap-2 cursor-pointer text-xs'
+                >
+                  <FileSpreadsheet className='size-4 text-emerald-600 dark:text-[#3EEA85]' />
+                  <span>{t('تصدير إكسل (Excel .xls)', 'Export Excel (.xls)')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => handleExportInvoices('csv')}
+                  className='gap-2 cursor-pointer text-xs'
+                >
+                  <FileText className='size-4 text-muted-foreground' />
+                  <span>{t('تصدير ملف CSV (.csv)', 'Export CSV (.csv)')}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <Button
               type='button'
               variant='outline'
@@ -531,70 +845,57 @@ export function InvoicesView() {
           </Card>
         </div>
 
-        {/* Filter Controls Bar */}
-        <Card className='p-4 border-border/60 shadow-2xs space-y-3'>
-          <div className='grid grid-cols-1 sm:grid-cols-4 gap-3'>
-            <div className='relative sm:col-span-2'>
+        {/* Comprehensive Filter Controls Bar */}
+        <Card className='p-4 border-border/60 shadow-2xs space-y-3' dir={dir}>
+          {/* Primary Row: Search + Lime Date Range Picker (From -> To) + Payment + Status + More/Reset */}
+          <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center'>
+            {/* Universal Search */}
+            <div className='relative lg:col-span-4'>
               <Search className='absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground' />
               <Input
                 placeholder={t(
-                  'ابحث برقم الفاتورة أو اسم العميل أو الهاتف...',
-                  'Search invoice #, customer name, or phone...'
+                  'ابحث برقم الفاتورة، العميل، الهاتف، المنتج، الباركود أو المرجع...',
+                  'Search invoice #, customer, phone, item, barcode or ref...'
                 )}
-                className='ps-9'
+                className='ps-9 h-9 text-xs'
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
 
-            {isSuperAdmin && (
-              <div>
-                <Select
-                  value={selectedMerchantId}
-                  onValueChange={setSelectedMerchantId}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t('تصفية حسب المتجر', 'Filter by Merchant')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>{t('كل المتاجر', 'All Merchants')}</SelectItem>
-                    {merchants.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            {/* Sleek Lime Calendar Date Range Picker (From -> To) */}
+            <div className='lg:col-span-3'>
+              <LimeDateRangePicker value={dateRange} onChange={setDateRange} />
+            </div>
 
-            {availableBranches.length > 0 && !currentUser.branchId && (
-              <div>
-                <Select
-                  value={selectedBranchId}
-                  onValueChange={setSelectedBranchId}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t('الفرع', 'Branch')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>{t('كل الفروع', 'All Branches')}</SelectItem>
-                    {availableBranches.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
-                        {b.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            {/* Payment Method Filter */}
+            <div className='lg:col-span-2'>
+              <Select
+                value={selectedPaymentMethod}
+                onValueChange={setSelectedPaymentMethod}
+              >
+                <SelectTrigger className='h-9 text-xs'>
+                  <SelectValue placeholder={t('طريقة الدفع', 'Payment')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='all'>{t('كل طرق الدفع', 'All Payments')}</SelectItem>
+                  <SelectItem value='CASH'>{t('نقداً (Cash)', 'Cash')}</SelectItem>
+                  <SelectItem value='CARD'>{t('بطاقة (Card)', 'Card')}</SelectItem>
+                  <SelectItem value='INSTAPAY'>Instapay</SelectItem>
+                  <SelectItem value='QR'>QR</SelectItem>
+                  <SelectItem value='SPLIT'>{t('مقسّم (Split)', 'Split')}</SelectItem>
+                  <SelectItem value='ONLINE'>{t('أونلاين', 'Online')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-            <div>
+            {/* Status Filter */}
+            <div className='lg:col-span-2'>
               <Select
                 value={selectedStatus}
                 onValueChange={setSelectedStatus}
               >
-                <SelectTrigger>
+                <SelectTrigger className='h-9 text-xs'>
                   <SelectValue placeholder={t('الحالة', 'Status')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -607,7 +908,156 @@ export function InvoicesView() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* More Filters Toggle */}
+            <div className='lg:col-span-1 flex items-center justify-end gap-1.5'>
+              <Button
+                type='button'
+                variant={showMoreFilters ? 'default' : 'outline'}
+                size='sm'
+                onClick={() => setShowMoreFilters((v) => !v)}
+                className='h-9 w-full px-2.5 gap-1.5 text-xs cursor-pointer'
+                title={t('فلاتر إضافية (اليوم، الفرع، المنتج، المبلغ)', 'More Filters (Day, Branch, Item, Amount)')}
+              >
+                <SlidersHorizontal className='size-3.5' />
+                <span className='lg:hidden xl:inline'>{t('فلاتر', 'More')}</span>
+              </Button>
+            </div>
           </div>
+
+          {/* Expanded Secondary Row: Day of Week + Branch + Merchant + Product/Item + Amount Min/Max + Reset */}
+          {showMoreFilters && (
+            <div className='pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center'>
+              {/* Day of Week Filter */}
+              <div className='lg:col-span-2'>
+                <Select value={selectedDayOfWeek} onValueChange={setSelectedDayOfWeek}>
+                  <SelectTrigger className='h-9 text-xs'>
+                    <SelectValue placeholder={t('اليوم', 'Day of Week')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='all'>{t('كل أيام الأسبوع', 'All Days')}</SelectItem>
+                    <SelectItem value='6'>{t('السبت', 'Saturday')}</SelectItem>
+                    <SelectItem value='0'>{t('الأحد', 'Sunday')}</SelectItem>
+                    <SelectItem value='1'>{t('الإثنين', 'Monday')}</SelectItem>
+                    <SelectItem value='2'>{t('الثلاثاء', 'Tuesday')}</SelectItem>
+                    <SelectItem value='3'>{t('الأربعاء', 'Wednesday')}</SelectItem>
+                    <SelectItem value='4'>{t('الخميس', 'Thursday')}</SelectItem>
+                    <SelectItem value='5'>{t('الجمعة', 'Friday')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Branch Filter */}
+              {availableBranches.length > 0 && !currentUser.branchId && (
+                <div className='lg:col-span-2'>
+                  <Select
+                    value={selectedBranchId}
+                    onValueChange={setSelectedBranchId}
+                  >
+                    <SelectTrigger className='h-9 text-xs'>
+                      <SelectValue placeholder={t('الفرع', 'Branch')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value='all'>{t('كل الفروع', 'All Branches')}</SelectItem>
+                      {availableBranches.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* Merchant Filter (Super Admin) */}
+              {isSuperAdmin && (
+                <div className='lg:col-span-2'>
+                  <Select
+                    value={selectedMerchantId}
+                    onValueChange={setSelectedMerchantId}
+                  >
+                    <SelectTrigger className='h-9 text-xs'>
+                      <SelectValue placeholder={t('المتجر', 'Merchant')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value='all'>{t('كل المتاجر', 'All Merchants')}</SelectItem>
+                      {merchants.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* Product / Item Filter */}
+              <div className='lg:col-span-3'>
+                <Select
+                  value={selectedProductFilter}
+                  onValueChange={setSelectedProductFilter}
+                >
+                  <SelectTrigger className='h-9 text-xs'>
+                    <SelectValue placeholder={t('المنتج / الصنف', 'Product / Item')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='all'>{t('كل المنتجات والأصناف', 'All Products / Items')}</SelectItem>
+                    {filterableProductOptions.map((itemName) => (
+                      <SelectItem key={itemName} value={itemName}>
+                        {itemName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Amount Range (Min -> Max) */}
+              <div className='lg:col-span-3 grid grid-cols-2 gap-2'>
+                <Input
+                  type='number'
+                  min='0'
+                  step='any'
+                  dir='ltr'
+                  placeholder={t('أقل مبلغ', 'Min EGP')}
+                  value={minAmount}
+                  onChange={(e) => setMinAmount(e.target.value)}
+                  className='h-9 text-xs font-mono'
+                />
+                <Input
+                  type='number'
+                  min='0'
+                  step='any'
+                  dir='ltr'
+                  placeholder={t('أعلى مبلغ', 'Max EGP')}
+                  value={maxAmount}
+                  onChange={(e) => setMaxAmount(e.target.value)}
+                  className='h-9 text-xs font-mono'
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Active Filters Summary Strip */}
+          {activeFilterCount > 0 && (
+            <div className='flex items-center justify-between gap-2 pt-1 text-xs'>
+              <span className='text-muted-foreground'>
+                {t(
+                  `عرض ${filteredInvoices.length} فاتورة (${activeFilterCount} فلتر مفعّل)`,
+                  `Showing ${filteredInvoices.length} invoices (${activeFilterCount} active filter${activeFilterCount > 1 ? 's' : ''})`
+                )}
+              </span>
+              <Button
+                type='button'
+                variant='ghost'
+                size='sm'
+                onClick={resetAllFilters}
+                className='h-7 px-2.5 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer'
+              >
+                <X className='size-3.5' />
+                {t('مسح كل الفلاتر', 'Reset All Filters')}
+              </Button>
+            </div>
+          )}
         </Card>
 
         {/* Invoices Table */}
@@ -616,8 +1066,9 @@ export function InvoicesView() {
             <TableHeader className='bg-muted/40'>
               <TableRow>
                 <TableHead className='font-semibold'>{t('رقم الفاتورة', 'Invoice #')}</TableHead>
-                <TableHead className='font-semibold'>{t('التاريخ والوقت', 'Date & Time')}</TableHead>
+                <TableHead className='font-semibold'>{t('اليوم والتاريخ', 'Day & Date')}</TableHead>
                 <TableHead className='font-semibold'>{t('العميل', 'Customer')}</TableHead>
+                <TableHead className='font-semibold'>{t('الفرع', 'Branch')}</TableHead>
                 {isSuperAdmin && <TableHead className='font-semibold'>{t('المتجر', 'Merchant')}</TableHead>}
                 <TableHead className='font-semibold'>{t('الدفع', 'Payment')}</TableHead>
                 <TableHead className='font-semibold'>{t('الإجمالي / المسترد', 'Total / Refunded')}</TableHead>
@@ -626,10 +1077,12 @@ export function InvoicesView() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredInvoices.length === 0 ? (
+              {isLoadingData && !hasLoadedOnce && invoices.length === 0 ? (
+                <TableLoadingRows cols={isSuperAdmin ? 9 : 8} rows={6} />
+              ) : filteredInvoices.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={isSuperAdmin ? 8 : 7}
+                    colSpan={isSuperAdmin ? 9 : 8}
                     className='h-36 text-center text-muted-foreground'
                   >
                     <div className='flex flex-col items-center justify-center gap-2'>
@@ -639,18 +1092,32 @@ export function InvoicesView() {
                       </p>
                       <p className='text-xs'>
                         {t(
-                          'اضغط على "إصدار فاتورة جديدة" أو استخدم شاشة الـ POS.',
-                          'Click "Issue New Invoice" or complete a sale in POS.'
+                          'جرّب تعديل الفلاتر أو اضغط على "إصدار فاتورة جديدة".',
+                          'Try adjusting your filters or click "Issue New Invoice".'
                         )}
                       </p>
                     </div>
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredInvoices.map((inv) => {
+                paginatedInvoices.map((inv) => {
                   const merchant = merchants.find((m) => m.id === inv.merchantId)
+                  const branchObj = branches.find((b) => b.id === inv.branchId)
                   const refunded = Number(inv.refundedTotal || 0)
                   const canReturn = inv.status === 'PAID' || inv.status === 'PARTIALLY_RETURNED'
+                  const issuedDate = new Date(inv.issuedAt)
+                  const dayName = issuedDate.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
+                    weekday: 'long',
+                  })
+                  const formattedDate = issuedDate.toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                  })
+                  const formattedTime = issuedDate.toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
 
                   return (
                     <TableRow key={inv.id} className='hover:bg-muted/30 transition-colors'>
@@ -662,17 +1129,19 @@ export function InvoicesView() {
                           <FileText className='size-3.5 text-muted-foreground' />
                           {inv.invoiceNumber}
                         </div>
+                        {inv.items && inv.items.length > 0 && (
+                          <div className='text-[10px] text-muted-foreground mt-0.5 truncate max-w-[180px]'>
+                            {inv.items.length} {t('صنف', 'item(s)')} · {inv.items[0].productName}
+                          </div>
+                        )}
                       </TableCell>
 
                       <TableCell>
-                        <div className='text-xs text-foreground'>
-                          {new Date(inv.issuedAt).toLocaleDateString('en-GB')}
+                        <div className='font-bold text-xs text-foreground leading-tight'>
+                          {dayName}
                         </div>
-                        <div className='text-[10px] text-muted-foreground font-mono'>
-                          {new Date(inv.issuedAt).toLocaleTimeString('en-US', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                        <div className='text-[11px] text-muted-foreground font-mono mt-0.5'>
+                          {formattedDate} · {formattedTime}
                         </div>
                       </TableCell>
 
@@ -685,6 +1154,13 @@ export function InvoicesView() {
                             {inv.customerPhone}
                           </div>
                         )}
+                      </TableCell>
+
+                      <TableCell>
+                        <Badge variant='outline' className='text-[10px] font-normal gap-1 text-muted-foreground'>
+                          <Store className='size-3' />
+                          {branchObj?.name || t('الفرع الرئيسي', 'Main Branch')}
+                        </Badge>
                       </TableCell>
 
                       {isSuperAdmin && (
@@ -749,6 +1225,95 @@ export function InvoicesView() {
               )}
             </TableBody>
           </Table>
+
+          {/* Pagination Footer */}
+          {totalCount > 0 && (
+            <div
+              dir={dir}
+              className='flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-muted/20 text-xs'
+            >
+              <div className='text-muted-foreground font-medium'>
+                {t(
+                  `عرض ${startIdx + 1}–${Math.min(startIdx + pageSize, totalCount)} من ${totalCount} فاتورة`,
+                  `Showing ${startIdx + 1}–${Math.min(startIdx + pageSize, totalCount)} of ${totalCount} invoices`
+                )}
+              </div>
+
+              <div className='flex items-center gap-3 flex-wrap justify-center'>
+                <div className='flex items-center gap-1.5'>
+                  <span className='text-muted-foreground text-[11px]'>
+                    {t('عدد الصفوف:', 'Rows:')}
+                  </span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(v) => setPageSize(Number(v))}
+                  >
+                    <SelectTrigger className='h-8 w-[68px] text-xs'>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value='10'>10</SelectItem>
+                      <SelectItem value='20'>20</SelectItem>
+                      <SelectItem value='50'>50</SelectItem>
+                      <SelectItem value='100'>100</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className='flex items-center gap-1'>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='icon'
+                    className='size-8 cursor-pointer'
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage(1)}
+                    title={t('الصفحة الأولى', 'First page')}
+                  >
+                    <ChevronsLeft className={`size-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='icon'
+                    className='size-8 cursor-pointer'
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    title={t('السابق', 'Previous')}
+                  >
+                    <ChevronLeft className={`size-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </Button>
+
+                  <span className='px-2.5 font-mono font-bold text-foreground whitespace-nowrap'>
+                    {t(`صفحة ${safePage} من ${totalPages}`, `Page ${safePage} / ${totalPages}`)}
+                  </span>
+
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='icon'
+                    className='size-8 cursor-pointer'
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    title={t('التالي', 'Next')}
+                  >
+                    <ChevronRight className={`size-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='icon'
+                    className='size-8 cursor-pointer'
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage(totalPages)}
+                    title={t('الصفحة الأخيرة', 'Last page')}
+                  >
+                    <ChevronsRight className={`size-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </Card>
       </Main>
 

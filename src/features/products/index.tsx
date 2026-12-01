@@ -53,6 +53,7 @@ import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 import { getPageNumbers } from '@/lib/utils'
@@ -91,6 +92,8 @@ export function ProductsView() {
     bulkAdjustProductPrices,
     fetchFromBackend,
     hasPermission,
+    isLoadingData,
+    hasLoadedOnce,
   } = useSaaSStore()
 
   // Live sync warehouse quantities whenever POS completes a sale or tab regains focus
@@ -793,7 +796,9 @@ export function ProductsView() {
                 </tr>
               </thead>
               <tbody className='divide-y'>
-                {paginatedProducts.length === 0 ? (
+                {isLoadingData && !hasLoadedOnce && products.length === 0 ? (
+                  <TableLoadingRows cols={7} rows={6} />
+                ) : paginatedProducts.length === 0 ? (
                   <tr>
                     <td colSpan={7} className='p-8 text-center text-muted-foreground'>
                       {t(

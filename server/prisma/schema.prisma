@@ -248,6 +248,7 @@ model InvoiceTemplate {
 
 model Invoice {
   id              String        @id @default(uuid())
+  clientOpId      String?       @unique // Idempotency key for offline-first POS sync (prevents duplicate invoices)
   invoiceNumber   String        @unique // e.g. INV-2026-0001
   merchantId      String
   merchant        Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)

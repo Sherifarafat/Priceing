@@ -36,6 +36,7 @@ import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { PosShortcutButton } from '@/components/pos-shortcut-button'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 import { Category } from '@/types/saas'
@@ -52,6 +53,8 @@ export function CategoriesView() {
     updateCategory,
     deleteCategory,
     hasPermission,
+    isLoadingData,
+    hasLoadedOnce,
   } = useSaaSStore()
 
   const isSuperAdmin = currentUser.role === 'SUPER_ADMIN'
@@ -291,7 +294,9 @@ export function CategoriesView() {
               </TableHeader>
 
               <TableBody>
-                {scopedCategories.length === 0 ? (
+                {isLoadingData && !hasLoadedOnce && categories.length === 0 ? (
+                  <TableLoadingRows cols={isSuperAdmin ? 5 : 4} rows={5} />
+                ) : scopedCategories.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={isSuperAdmin ? 5 : 4} className='h-44 text-center text-muted-foreground'>
                       <div className='flex flex-col items-center justify-center gap-2'>

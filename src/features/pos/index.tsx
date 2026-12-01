@@ -1,7 +1,28 @@
 import * as React from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { ShoppingBag, ChevronUp, Loader2, ShieldAlert, RefreshCw } from 'lucide-react'
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Button } from '@/components/ui/button'
 import { useSaaSStore } from '@/lib/saas-store'
-import { api } from '@/lib/api-client'
+import { api, isOfflineNetworkError } from '@/lib/api-client'
+import {
+  enqueueOfflineOp,
+  generateClientOpId,
+  loadOfflineHeldOrders,
+  loadPosSnapshot,
+  saveOfflineHeldOrders,
+  savePosSnapshot,
+} from '@/lib/pos-offline-db'
+import {
+  cancelPendingOfflineHeldCreate,
+  initOfflineEngine,
+  registerOfflineSyncCallback,
+  useOfflineSyncStore,
+} from '@/lib/pos-offline-sync'
+import { getLockedPosMerchantId, lockStandalonePosTab } from '@/lib/pos-lock'
 import { useDirection } from '@/context/direction-provider'
 import { PosPinScreen } from './components/pos-pin-screen'
 import { PosHeader } from './components/pos-header'
@@ -11,6 +32,7 @@ import { PosCheckoutModal } from './components/pos-checkout-modal'
 import { PosReturnModal } from './components/pos-return-modal'
 import { PosHeldOrdersModal } from './components/pos-held-orders-modal'
 import { PosInvoiceSearchModal } from './components/pos-invoice-search-modal'
+import { PosOfflineQueueModal } from './components/pos-offline-queue-modal'
 import type { POSCartItem, PaymentMethod, HeldOrder } from './types'
 import type { Branch, User, Product, Invoice, Merchant, Category } from '@/types/saas'
 import { toast } from 'sonner'
@@ -56,98 +78,259 @@ function playBeep(type: 'scan' | 'success' | 'error') {
 }
 
 export function POSTerminalView() {
-  const navigate = useNavigate()
   const { dir } = useDirection()
   const isAr = dir === 'rtl'
-  const searchParams = new URLSearchParams(window.location.search)
-  const urlMerchantId = searchParams.get('merchantId')
 
   const {
+    isLoadingData,
+    hasLoadedOnce,
     currentUser,
-    merchants,
     branches,
     products,
     categories,
     serviceCategories,
     serviceItems,
     subServices,
-    users,
     createInvoice,
     invoiceTemplate,
-    fetchInvoiceTemplate,
-    fetchFromBackend,
   } = useSaaSStore()
 
-  // Always pull fresh products, stocks, categories, and branches from SQLite on mount,
-  // tab focus/visibility, cross-tab warehouse updates (BroadcastChannel), and periodically
+  // Resolve merchantId strictly from URL query param -> locked tab session -> currentUser.merchantId
+  const targetMerchantId = React.useMemo(() => {
+    const params = new URLSearchParams(window.location.search)
+    const fromUrl = params.get('merchantId')?.trim()
+    if (fromUrl) return fromUrl
+    const fromLock = getLockedPosMerchantId()
+    if (fromLock) return fromLock
+    return currentUser.merchantId || null
+  }, [currentUser.merchantId])
+
+  // Standalone Merchant-Isolated Bootstrap State (ZERO fake placeholders before real data arrives)
+  const [bootstrappedMerchant, setBootstrappedMerchant] = React.useState<Merchant | null>(null)
+  const [scopedUsers, setScopedUsers] = React.useState<User[]>([])
+  const [isBootstrapping, setIsBootstrapping] = React.useState(true)
+  const [bootstrapError, setBootstrapError] = React.useState<
+    'MISSING_ID' | 'NOT_FOUND' | 'NETWORK_ERROR' | null
+  >(null)
+
+  const [isReturnOpen, setIsReturnOpen] = React.useState(false)
+  const [isOfflineQueueOpen, setIsOfflineQueueOpen] = React.useState(false)
+  const {
+    isOnline,
+    isSyncing,
+    pendingCount: pendingSyncCount,
+  } = useOfflineSyncStore()
+
+  // Boot the POS Offline Engine (monitors connectivity + auto-drains sync queue)
   React.useEffect(() => {
-    const syncNow = () => {
-      fetchFromBackend().catch(() => {})
+    initOfflineEngine()
+  }, [])
+
+  // Lock this browser tab permanently as a standalone POS terminal (no Back / URL escape to Portal)
+  React.useEffect(() => {
+    if (!targetMerchantId) return
+    lockStandalonePosTab(targetMerchantId)
+
+    const canonicalUrl = `/pos?merchantId=${encodeURIComponent(targetMerchantId)}`
+    if (`${window.location.pathname}${window.location.search}` !== canonicalUrl) {
+      window.history.replaceState({ posLocked: true }, '', canonicalUrl)
+    }
+    window.history.pushState({ posLocked: true }, '', canonicalUrl)
+
+    const handlePopState = () => {
+      window.history.pushState({ posLocked: true }, '', canonicalUrl)
     }
 
-    syncNow()
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [targetMerchantId])
+
+  // Held Orders (Supabase PostgreSQL when online + IndexedDB Offline Queue fallback)
+  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([])
+
+  // Merchant-isolated bootstrap (pulls ONLY this merchant's data & users from Supabase or IndexedDB offline cache)
+  const bootstrapPos = React.useCallback(
+    async (silent = false) => {
+      if (!targetMerchantId) {
+        setBootstrappedMerchant(null)
+        setScopedUsers([])
+        setBootstrapError('MISSING_ID')
+        setIsBootstrapping(false)
+        return
+      }
+
+      if (!silent) {
+        setIsBootstrapping(true)
+        setBootstrapError(null)
+      }
+
+      const hydrateFromOfflineCache = async (): Promise<boolean> => {
+        const snap = await loadPosSnapshot()
+        const cachedMerchant = snap?.merchants?.find((m) => m.id === targetMerchantId) || null
+        if (!snap || !cachedMerchant) return false
+
+        const cachedBranches = (snap.branches || []).filter((b) => b.merchantId === targetMerchantId)
+        const cachedCategories = (snap.categories || []).filter((c) => c.merchantId === targetMerchantId)
+        const cachedProducts = (snap.products || []).filter((p) => p.merchantId === targetMerchantId)
+        const cachedUsers = (snap.users || []).filter(
+          (u) =>
+            u.merchantId === targetMerchantId &&
+            u.status !== 'Inactive' &&
+            (u.role === 'CASHIER' || u.role === 'MERCHANT_STAFF' || u.role === 'MERCHANT_MANAGER')
+        )
+        const cachedHeld = await loadOfflineHeldOrders(targetMerchantId)
+
+        setBootstrappedMerchant(cachedMerchant)
+        setScopedUsers(cachedUsers)
+        setHeldOrders(cachedHeld)
+        setBootstrapError(null)
+
+        useSaaSStore.setState({
+          merchants: [cachedMerchant],
+          branches: cachedBranches,
+          categories: cachedCategories,
+          products: cachedProducts,
+          users: cachedUsers,
+          fees: snap.fees || [],
+          offers: (snap.offers || []).filter((o) => o.merchantId === targetMerchantId),
+          invoiceTemplate:
+            snap.invoiceTemplate?.merchantId === targetMerchantId ? snap.invoiceTemplate : null,
+          clients: (snap.clients || []).filter((c) => c.merchantId === targetMerchantId),
+          serviceCategories: snap.serviceCategories || [],
+          serviceItems: snap.serviceItems || [],
+          subServices: snap.subServices || [],
+          isLoadingData: false,
+          hasLoadedOnce: true,
+        })
+        return true
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const restored = await hydrateFromOfflineCache()
+        if (!restored) {
+          setBootstrapError('NETWORK_ERROR')
+        }
+        setIsBootstrapping(false)
+        return
+      }
+
+      try {
+        const data = await api.pos.bootstrap(targetMerchantId)
+        const merchant = data.merchant
+        const merchantUsers: User[] = (data.users || [])
+          .filter(
+            (u: User) =>
+              u.merchantId === merchant.id &&
+              u.status !== 'Inactive' &&
+              (u.role === 'CASHIER' || u.role === 'MERCHANT_STAFF' || u.role === 'MERCHANT_MANAGER')
+          )
+          .map((u: User) => ({ ...u, pin: u.pin || '1234' }))
+
+        const normalizedHeld: HeldOrder[] = Array.isArray(data.heldOrders) ? data.heldOrders : []
+
+        setBootstrappedMerchant(merchant)
+        setScopedUsers(merchantUsers)
+        setHeldOrders(normalizedHeld)
+        setBootstrapError(null)
+
+        useSaaSStore.setState({
+          merchants: [merchant],
+          branches: data.branches || [],
+          categories: data.categories || [],
+          products: data.products || [],
+          users: merchantUsers,
+          fees: data.fees || [],
+          offers: data.offers || [],
+          invoiceTemplate: data.invoiceTemplate || null,
+          clients: data.clients || [],
+          serviceCategories: data.serviceCategories || [],
+          serviceItems: data.serviceItems || [],
+          subServices: data.subServices || [],
+          isLoadingData: false,
+          hasLoadedOnce: true,
+        })
+
+        // Persist clean merchant-scoped offline snapshot for zero-downtime offline operation
+        savePosSnapshot({
+          merchants: [merchant],
+          branches: data.branches || [],
+          categories: data.categories || [],
+          products: data.products || [],
+          users: merchantUsers,
+          fees: data.fees || [],
+          offers: data.offers || [],
+          invoiceTemplate: data.invoiceTemplate || null,
+          clients: data.clients || [],
+          serviceCategories: data.serviceCategories || [],
+          serviceItems: data.serviceItems || [],
+          subServices: data.subServices || [],
+        }).catch(() => {})
+        saveOfflineHeldOrders(merchant.id, normalizedHeld).catch(() => {})
+      } catch (err: any) {
+        if (err?.status === 404) {
+          setBootstrappedMerchant(null)
+          setScopedUsers([])
+          setBootstrapError('NOT_FOUND')
+        } else if (isOfflineNetworkError(err)) {
+          useOfflineSyncStore.getState().markOffline()
+          const restored = await hydrateFromOfflineCache()
+          if (!restored) {
+            setBootstrapError('NETWORK_ERROR')
+          }
+        } else if (!silent) {
+          setBootstrapError('NETWORK_ERROR')
+        }
+      } finally {
+        setIsBootstrapping(false)
+      }
+    },
+    [targetMerchantId]
+  )
+
+  // Initial load + periodic background sync strictly for this merchant
+  React.useEffect(() => {
+    bootstrapPos(false)
+    registerOfflineSyncCallback(() => bootstrapPos(true))
+
+    const silentSync = () => {
+      bootstrapPos(true).catch(() => {})
+    }
 
     const handleVisibility = () => {
-      if (!document.hidden) syncNow()
+      if (!document.hidden) silentSync()
     }
 
-    window.addEventListener('focus', syncNow)
+    window.addEventListener('focus', silentSync)
     document.addEventListener('visibilitychange', handleVisibility)
 
     let bc: BroadcastChannel | null = null
     try {
       bc = new BroadcastChannel('saas_inventory_sync')
-      bc.onmessage = () => syncNow()
+      bc.onmessage = () => silentSync()
     } catch {}
 
     const timer = window.setInterval(() => {
-      if (!document.hidden) syncNow()
+      if (!document.hidden) silentSync()
     }, 10000)
 
     return () => {
-      window.removeEventListener('focus', syncNow)
+      window.removeEventListener('focus', silentSync)
       document.removeEventListener('visibilitychange', handleVisibility)
       window.clearInterval(timer)
       if (bc) bc.close()
     }
-  }, [fetchFromBackend])
+  }, [bootstrapPos])
 
-  const [isReturnOpen, setIsReturnOpen] = React.useState(false)
-
-  // Fallback merchant descriptor ONLY if no merchant exists in system
-  const defaultMerchant: Merchant = React.useMemo(
-    () => ({
-      id: 'merchant-pos-demo',
-      name: 'متجر التجزئة العام (Finro POS)',
-      email: 'pos@finro.com',
-      phone: '+201000000000',
-      address: 'القاهرة، مصر',
-      merchantTypeId: 'type-1',
-      currencyId: 'curr-egp',
-      typeId: 'type-1',
-      status: 'Active',
-      currency: 'EGP',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }),
-    []
-  )
-
-  // Resolve target merchant
-  const resolvedMerchantId =
-    urlMerchantId ||
-    currentUser.merchantId ||
-    (merchants.length > 0 ? merchants[0].id : null)
-
-  const activeMerchant: Merchant =
-    merchants.find((m) => m.id === resolvedMerchantId) ||
-    merchants[0] ||
-    defaultMerchant
+  const activeMerchant: Merchant | null = bootstrappedMerchant
+  const activeMerchantId = activeMerchant?.id || ''
 
   // Branches strictly for this merchant
   const storeBranches: Branch[] = React.useMemo(() => {
-    return branches.filter((b) => b.merchantId === activeMerchant.id)
-  }, [branches, activeMerchant])
+    if (!activeMerchantId) return []
+    return branches.filter((b) => b.merchantId === activeMerchantId)
+  }, [branches, activeMerchantId])
 
   // Active POS Session state
   const [activeBranch, setActiveBranch] = React.useState<Branch | null>(null)
@@ -155,6 +338,7 @@ export function POSTerminalView() {
   const [cartItems, setCartItems] = React.useState<POSCartItem[]>([])
   const [discountPercent, setDiscountPercent] = React.useState<number>(0)
   const [isCheckoutOpen, setIsCheckoutOpen] = React.useState(false)
+  const [isMobileCartOpen, setIsMobileCartOpen] = React.useState(false)
   const [isHeldOrdersOpen, setIsHeldOrdersOpen] = React.useState(false)
   const [isInvoiceSearchOpen, setIsInvoiceSearchOpen] = React.useState(false)
   const [catalogMode, setCatalogMode] = React.useState<'PRODUCTS' | 'SERVICES'>('PRODUCTS')
@@ -162,31 +346,41 @@ export function POSTerminalView() {
   const searchInputRef = React.useRef<HTMLInputElement>(null)
   const searchSubmitRef = React.useRef<(() => void) | null>(null)
 
-  // Held Orders (persisted strictly in Supabase PostgreSQL)
-  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([])
-
   const refreshHeldOrders = React.useCallback(async () => {
-    if (!activeMerchant?.id) return
-    try {
-      const list = await api.heldOrders.list(activeMerchant.id)
-      setHeldOrders(Array.isArray(list) ? list : [])
-    } catch {
-      // Keep current state on transient network hiccup
+    if (!activeMerchantId) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const cached = await loadOfflineHeldOrders(activeMerchantId)
+      setHeldOrders(cached)
+      return
     }
-  }, [activeMerchant?.id])
+    try {
+      const list = await api.heldOrders.list(activeMerchantId)
+      const normalized = Array.isArray(list) ? list : []
+      setHeldOrders(normalized)
+      saveOfflineHeldOrders(activeMerchantId, normalized).catch(() => {})
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        const cached = await loadOfflineHeldOrders(activeMerchantId)
+        setHeldOrders(cached)
+      }
+    }
+  }, [activeMerchantId])
 
   React.useEffect(() => {
-    refreshHeldOrders()
-  }, [refreshHeldOrders])
+    if (activeMerchantId) {
+      refreshHeldOrders()
+    }
+  }, [activeMerchantId, refreshHeldOrders, isOnline])
 
   // Categories strictly from Portal for this merchant (and branch or global)
   const storeCategories: Category[] = React.useMemo(() => {
+    if (!activeMerchantId) return []
     return categories.filter((c) => {
-      const matchMerchant = c.merchantId === activeMerchant.id
+      const matchMerchant = c.merchantId === activeMerchantId
       const matchBranch = !activeBranch || !c.branchId || c.branchId === activeBranch.id
       return matchMerchant && matchBranch
     })
-  }, [categories, activeMerchant, activeBranch])
+  }, [categories, activeMerchantId, activeBranch])
 
   // Service Categories strictly from Portal (active, for this branch or global)
   const storeServiceCategories = React.useMemo(() => {
@@ -224,20 +418,13 @@ export function POSTerminalView() {
     return list
   }, [subServices, serviceItems, storeServiceCategories])
 
-  // Resolve locked branch when logged-in user or unlocked cashier is assigned to a specific branch
+  // Resolve locked branch when unlocked cashier is assigned to a specific branch
   const lockedBranchId = React.useMemo(() => {
     if (activeCashier?.branchId) return activeCashier.branchId
-    if (
-      currentUser.role !== 'SUPER_ADMIN' &&
-      currentUser.role !== 'MERCHANT_MANAGER' &&
-      currentUser.branchId
-    ) {
-      return currentUser.branchId
-    }
     return null
-  }, [activeCashier?.branchId, currentUser.role, currentUser.branchId])
+  }, [activeCashier?.branchId])
 
-  // Sync active branch on load or when cashier/user branch assignment changes
+  // Sync active branch on load or when cashier branch assignment changes
   React.useEffect(() => {
     if (lockedBranchId) {
       const assigned =
@@ -259,22 +446,16 @@ export function POSTerminalView() {
     }
   }, [lockedBranchId, storeBranches, branches, activeBranch])
 
-  // Fetch merchant invoice template on load
-  React.useEffect(() => {
-    if (activeMerchant?.id) {
-      fetchInvoiceTemplate(activeMerchant.id).catch(() => {})
-    }
-  }, [activeMerchant?.id, fetchInvoiceTemplate])
-
   // Products strictly for this merchant and branch (NO fake default products!)
   const storeProducts: Product[] = React.useMemo(() => {
+    if (!activeMerchantId) return []
     return products.filter((p) => {
-      const matchMerchant = p.merchantId === activeMerchant.id
+      const matchMerchant = p.merchantId === activeMerchantId
       const pBranchId = (p as unknown as { branchId?: string }).branchId
       const matchBranch = !activeBranch || !pBranchId || pBranchId === activeBranch.id
       return matchMerchant && matchBranch
     })
-  }, [products, activeMerchant, activeBranch])
+  }, [products, activeMerchantId, activeBranch])
 
   // Keep cart items' product stock snapshots synced when warehouse inventory changes
   React.useEffect(() => {
@@ -294,47 +475,16 @@ export function POSTerminalView() {
     })
   }, [storeProducts, cartItems.length])
 
-  // Cashiers & Staff strictly for this merchant
+  // Cashiers & Staff STRICTLY for this merchant (ZERO fake fallback users!)
   const merchantStaff: User[] = React.useMemo(() => {
-    const staffList = users
-      .filter((u) => {
-        const matchesMerchant = !u.merchantId || u.merchantId === activeMerchant.id
-        const isEligible =
-          u.role === 'CASHIER' || u.role === 'MERCHANT_STAFF' || u.role === 'MERCHANT_MANAGER'
-        return matchesMerchant && isEligible && u.status !== 'Inactive'
-      })
-      .map((u) => ({
-        ...u,
-        pin: u.pin || '1234',
-      }))
-
-    if (staffList.length > 0) return staffList
-
-    return [
-      {
-        id: `cashier-1-${activeMerchant.id}`,
-        name: 'الكاشير 1 (محمد أحمد)',
-        email: `cashier1@finropos.com`,
-        username: 'cashier1',
-        role: 'CASHIER' as const,
-        merchantId: activeMerchant.id,
-        status: 'Active' as const,
-        pin: '1234',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: `cashier-2-${activeMerchant.id}`,
-        name: 'الكاشير 2 (سارة محمود)',
-        email: `cashier2@finropos.com`,
-        username: 'cashier2',
-        role: 'CASHIER' as const,
-        merchantId: activeMerchant.id,
-        status: 'Active' as const,
-        pin: '1234',
-        createdAt: new Date().toISOString(),
-      },
-    ]
-  }, [users, activeMerchant])
+    if (!activeMerchantId) return []
+    return scopedUsers.filter((u) => {
+      const matchesMerchant = u.merchantId === activeMerchantId
+      const isEligible =
+        u.role === 'CASHIER' || u.role === 'MERCHANT_STAFF' || u.role === 'MERCHANT_MANAGER'
+      return matchesMerchant && isEligible && u.status !== 'Inactive'
+    })
+  }, [scopedUsers, activeMerchantId])
 
   // Add product to cart (enforces live warehouse stock for real products)
   const handleAddToCart = React.useCallback(
@@ -407,9 +557,10 @@ export function POSTerminalView() {
   // Add service to cart as a clean sellable line item
   const handleAddServiceToCart = React.useCallback(
     (svc: PosSellableService) => {
+      if (!activeMerchantId) return
       const syntheticProduct: Product = {
         id: `svc-${svc.id}`,
-        merchantId: activeMerchant.id,
+        merchantId: activeMerchantId,
         name: svc.name,
         barcode: 'SRV',
         price: svc.price,
@@ -419,7 +570,7 @@ export function POSTerminalView() {
       }
       handleAddToCart(syntheticProduct)
     },
-    [activeMerchant.id, handleAddToCart]
+    [activeMerchantId, handleAddToCart]
   )
 
   // Update quantity (enforces live warehouse stock ceiling)
@@ -481,9 +632,99 @@ export function POSTerminalView() {
     setDiscountPercent(0)
   }
 
-  // Hold current order (saved to Supabase)
+  // Helper: create held order online OR queue offline cleanly
+  const createHeldOrderSafe = async (payload: {
+    merchantId: string
+    branchId: string | null
+    label: string
+    cashierName: string
+    items: POSCartItem[]
+    discountPercent: number
+    total: number
+  }): Promise<HeldOrder> => {
+    const createOfflineHeld = async (): Promise<HeldOrder> => {
+      const clientOpId = generateClientOpId()
+      const offlineId = `off-hold-${clientOpId}`
+      const now = new Date().toISOString()
+      const localOrder: HeldOrder = {
+        id: offlineId,
+        label: payload.label,
+        createdAt: now,
+        cashierName: payload.cashierName,
+        items: payload.items,
+        discountPercent: payload.discountPercent,
+        total: payload.total,
+      }
+      await enqueueOfflineOp({
+        clientOpId,
+        type: 'CREATE_HELD_ORDER',
+        merchantId: payload.merchantId,
+        branchId: payload.branchId,
+        createdAt: now,
+        status: 'PENDING',
+        retryCount: 0,
+        offlineHeldId: offlineId,
+        label: payload.label,
+        payload,
+      })
+      useOfflineSyncStore.getState().markOffline()
+      await useOfflineSyncStore.getState().refreshQueue()
+      return localOrder
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return createOfflineHeld()
+    }
+    try {
+      return await api.heldOrders.create(payload)
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        return createOfflineHeld()
+      }
+      throw err
+    }
+  }
+
+  // Helper: delete held order online OR cancel/queue offline cleanly
+  const deleteHeldOrderSafe = async (orderId: string, merchantId: string) => {
+    const deleteOffline = async () => {
+      // If this held order was created offline and hasn't synced yet, cancel its pending CREATE op cleanly!
+      if (orderId.startsWith('off-hold-')) {
+        await cancelPendingOfflineHeldCreate(orderId)
+        return
+      }
+      await enqueueOfflineOp({
+        clientOpId: generateClientOpId(),
+        type: 'DELETE_HELD_ORDER',
+        merchantId,
+        createdAt: new Date().toISOString(),
+        status: 'PENDING',
+        retryCount: 0,
+        targetId: orderId,
+        payload: { id: orderId },
+      })
+      useOfflineSyncStore.getState().markOffline()
+      await useOfflineSyncStore.getState().refreshQueue()
+    }
+
+    if (orderId.startsWith('off-hold-') || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      await deleteOffline()
+      return
+    }
+    try {
+      await api.heldOrders.delete(orderId)
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        await deleteOffline()
+        return
+      }
+      throw err
+    }
+  }
+
+  // Hold current order (Supabase online / IndexedDB queue offline)
   const handleHoldOrder = async (customLabel?: string) => {
-    if (cartItems.length === 0) return
+    if (!activeMerchantId || cartItems.length === 0) return
     const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
     const discountAmount = subtotal * (discountPercent / 100)
     const taxable = Math.max(0, subtotal - discountAmount)
@@ -495,8 +736,8 @@ export function POSTerminalView() {
       (isAr ? `طلب معلق #${orderNum}` : `Held Order #${orderNum}`)
 
     try {
-      const saved = await api.heldOrders.create({
-        merchantId: activeMerchant.id,
+      const saved = await createHeldOrderSafe({
+        merchantId: activeMerchantId,
         branchId: activeBranch?.id || null,
         label,
         cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
@@ -504,7 +745,9 @@ export function POSTerminalView() {
         discountPercent,
         total,
       })
-      setHeldOrders((prev) => [saved, ...prev])
+      const next = [saved, ...heldOrders]
+      setHeldOrders(next)
+      saveOfflineHeldOrders(activeMerchantId, next).catch(() => {})
       setCartItems([])
       setDiscountPercent(0)
       playBeep('scan')
@@ -518,18 +761,18 @@ export function POSTerminalView() {
 
   // Resume a held order into active cart
   const handleResumeHeldOrder = async (order: HeldOrder) => {
+    if (!activeMerchantId) return
     try {
-      // Remove resumed order from Supabase
-      await api.heldOrders.delete(order.id)
+      await deleteHeldOrderSafe(order.id, activeMerchantId)
       let nextHeld = heldOrders.filter((o) => o.id !== order.id)
 
-      // If cashier currently has items in cart, automatically park them in Supabase so zero work is lost
+      // If cashier currently has items in cart, automatically park them so zero work is lost
       if (cartItems.length > 0) {
         const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
         const discountAmount = subtotal * (discountPercent / 100)
         const total = Math.max(0, subtotal - discountAmount) * 1.14
-        const autoParked = await api.heldOrders.create({
-          merchantId: activeMerchant.id,
+        const autoParked = await createHeldOrderSafe({
+          merchantId: activeMerchantId,
           branchId: activeBranch?.id || null,
           label: isAr ? `طلب معلق تلقائياً` : `Auto-Held Order`,
           cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
@@ -548,6 +791,7 @@ export function POSTerminalView() {
       })
 
       setHeldOrders(nextHeld)
+      saveOfflineHeldOrders(activeMerchantId, nextHeld).catch(() => {})
       setCartItems(hydratedItems)
       setDiscountPercent(order.discountPercent || 0)
       playBeep('scan')
@@ -561,12 +805,15 @@ export function POSTerminalView() {
     }
   }
 
-  // Delete a held order from Supabase
+  // Delete a held order
   const handleDeleteHeldOrder = async (orderId: string) => {
+    if (!activeMerchantId) return
     const target = heldOrders.find((o) => o.id === orderId)
     try {
-      await api.heldOrders.delete(orderId)
-      setHeldOrders((prev) => prev.filter((o) => o.id !== orderId))
+      await deleteHeldOrderSafe(orderId, activeMerchantId)
+      const next = heldOrders.filter((o) => o.id !== orderId)
+      setHeldOrders(next)
+      saveOfflineHeldOrders(activeMerchantId, next).catch(() => {})
       if (target) {
         toast.info(isAr ? `تم حذف "${target.label}"` : `Deleted "${target.label}"`)
       }
@@ -657,7 +904,10 @@ export function POSTerminalView() {
         notes: formattedNotes,
       })
 
-      fetchFromBackend().catch(() => {})
+      const isOfflineInv = inv.id.startsWith('off-inv-')
+      if (!isOfflineInv) {
+        bootstrapPos(true).catch(() => {})
+      }
       try {
         const bc = new BroadcastChannel('pos_receipt_sync')
         bc.postMessage({
@@ -669,9 +919,13 @@ export function POSTerminalView() {
         bc.close()
       } catch {}
       toast.success(
-        isAr
-          ? `تم استخراج الفاتورة رقم ${inv.invoiceNumber} بنجاح!`
-          : `Invoice #${inv.invoiceNumber} issued successfully!`
+        isOfflineInv
+          ? isAr
+            ? `تم حفظ الفاتورة أوفلاين (${inv.invoiceNumber}) — ستتزامن تلقائياً عند عودة الإنترنت ✓`
+            : `Invoice saved offline (${inv.invoiceNumber}) — will auto-sync when online ✓`
+          : isAr
+            ? `تم استخراج الفاتورة رقم ${inv.invoiceNumber} بنجاح!`
+            : `Invoice #${inv.invoiceNumber} issued successfully!`
       )
       return inv
     } catch (err: any) {
@@ -680,46 +934,155 @@ export function POSTerminalView() {
     }
   }
 
-  // If cashier session is locked, show PIN Unlock Screen
+  // Full-screen clean loading screen while merchant & staff data load (NEVER show fake store/users!)
+  if (isBootstrapping && !activeMerchant) {
+    return (
+      <div
+        dir={dir}
+        className='min-h-[100dvh] w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 flex flex-col items-center justify-center p-6 select-none font-sans gap-4'
+      >
+        <div className='size-16 rounded-2xl bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 shadow-sm flex items-center justify-center'>
+          <Loader2 className='size-8 animate-spin text-[#00d632]' />
+        </div>
+        <div className='text-center space-y-1'>
+          <h1 className='text-lg font-black tracking-tight'>
+            {isAr ? 'جاري تحميل نقطة البيع...' : 'Loading POS Terminal...'}
+          </h1>
+          <p className='text-xs text-[#7a827b] dark:text-neutral-400'>
+            {isAr
+              ? 'جاري تجهيز بيانات المتجر وحسابات الكاشير'
+              : 'Preparing store data and cashier accounts'}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  // Invalid / missing merchant link or unreachable server without offline cache (no portal redirect!)
+  if (!activeMerchant) {
+    const isNetworkErr = bootstrapError === 'NETWORK_ERROR'
+    return (
+      <div
+        dir={dir}
+        className='min-h-[100dvh] w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 flex flex-col items-center justify-center p-6 select-none font-sans'
+      >
+        <div className='max-w-md w-full p-8 bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 rounded-[24px] shadow-sm flex flex-col items-center text-center gap-4'>
+          <div className='size-14 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center'>
+            <ShieldAlert className='size-7' />
+          </div>
+          <div className='space-y-1.5'>
+            <h1 className='text-lg font-black'>
+              {isNetworkErr
+                ? isAr
+                  ? 'تعذر الاتصال بالخادم'
+                  : 'Unable to Reach Server'
+                : isAr
+                  ? 'رابط نقطة البيع غير صالح'
+                  : 'Invalid POS Terminal Link'}
+            </h1>
+            <p className='text-xs sm:text-sm text-[#7a827b] dark:text-neutral-400 leading-relaxed'>
+              {isNetworkErr
+                ? isAr
+                  ? 'تحقق من اتصالك بالإنترنت ثم أعد المحاولة لتحميل بيانات المتجر.'
+                  : 'Please check your connection and try again to load store data.'
+                : isAr
+                  ? 'يرجى فتح نقطة البيع باستخدام الرابط المخصص لمتجرك من لوحة التحكم.'
+                  : 'Please open POS using your store-specific link from your portal.'}
+            </p>
+          </div>
+          {targetMerchantId && (
+            <Button
+              type='button'
+              onClick={() => bootstrapPos(false)}
+              className='rounded-xl bg-[#00d632] hover:bg-[#00c42e] text-black font-black gap-2 cursor-pointer'
+            >
+              <RefreshCw className='size-4' />
+              <span>{isAr ? 'إعادة المحاولة' : 'Retry'}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // If cashier session is locked, show PIN Unlock Screen (strictly standalone, no Portal exit)
   if (!activeCashier) {
     return (
       <PosPinScreen
         merchant={activeMerchant}
         cashiers={merchantStaff}
         branches={storeBranches}
-        defaultCashierId={currentUser.id}
-        onUnlock={(cashier) => {
+        defaultCashierId={merchantStaff[0]?.id}
+        onUnlock={async (cashier, enteredPin) => {
+          let verifiedUser: User = cashier
+
+          if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+            try {
+              const res = await api.pos.pinLogin({
+                merchantId: activeMerchant.id,
+                userId: cashier.id,
+                pin: enteredPin,
+              })
+              if (res?.token) {
+                window.sessionStorage.setItem('pos_auth_token', res.token)
+              }
+              if (res?.user) {
+                verifiedUser = res.user
+              }
+            } catch (err: any) {
+              if (isOfflineNetworkError(err)) {
+                useOfflineSyncStore.getState().markOffline()
+                const expectedPin = (cashier.pin || '1234').trim()
+                if (enteredPin.trim() !== expectedPin) {
+                  throw new Error(
+                    isAr ? 'رمز PIN غير صحيح، حاول مرة أخرى' : 'Incorrect PIN, please try again'
+                  )
+                }
+              } else {
+                throw new Error(
+                  err?.message ||
+                    (isAr ? 'رمز PIN غير صحيح، حاول مرة أخرى' : 'Incorrect PIN, please try again')
+                )
+              }
+            }
+          } else {
+            const expectedPin = (cashier.pin || '1234').trim()
+            if (enteredPin.trim() !== expectedPin) {
+              throw new Error(
+                isAr ? 'رمز PIN غير صحيح، حاول مرة أخرى' : 'Incorrect PIN, please try again'
+              )
+            }
+          }
+
           playBeep('success')
-          setActiveCashier(cashier)
-          if (cashier.branchId) {
+          useSaaSStore.setState({ currentUser: verifiedUser })
+          setActiveCashier(verifiedUser)
+          if (verifiedUser.branchId) {
             const assigned =
-              storeBranches.find((b) => b.id === cashier.branchId) ||
-              branches.find((b) => b.id === cashier.branchId) ||
+              storeBranches.find((b) => b.id === verifiedUser.branchId) ||
+              branches.find((b) => b.id === verifiedUser.branchId) ||
               null
             if (assigned) setActiveBranch(assigned)
           }
           toast.success(
             isAr
-              ? `مرحباً بك ${cashier.name}! تم فتح نقطة البيع`
-              : `Welcome ${cashier.name}! POS Terminal unlocked`
+              ? `مرحباً بك ${verifiedUser.name}! تم فتح نقطة البيع`
+              : `Welcome ${verifiedUser.name}! POS Terminal unlocked`
           )
-        }}
-        onExit={() => {
-          if (window.opener) {
-            window.close()
-          } else {
-            navigate({ to: '/dashboard' })
-          }
         }}
       />
     )
   }
 
   // Active POS Terminal Workspace
+  const mobileCartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0)
+  const mobileSubtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
+  const mobileGrandTotal = Math.max(0, mobileSubtotal - mobileSubtotal * (discountPercent / 100)) * 1.14
+
   return (
     <div
       dir={dir}
-      className='min-h-screen lg:h-screen w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 select-none font-sans flex flex-col p-3 sm:p-4 gap-3.5 overflow-x-hidden lg:overflow-hidden transition-colors'
+      className='min-h-[100dvh] lg:h-screen w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 select-none font-sans flex flex-col p-2.5 sm:p-4 pb-24 lg:pb-4 gap-3 sm:gap-3.5 overflow-x-hidden lg:overflow-hidden transition-colors'
     >
       {/* ── POS Top Header ── */}
       <div className='shrink-0'>
@@ -737,18 +1100,18 @@ export function POSTerminalView() {
           heldOrdersCount={heldOrders.length}
           onOpenHeldOrders={() => setIsHeldOrdersOpen(true)}
           onOpenInvoiceSearch={() => setIsInvoiceSearchOpen(true)}
+          isOnline={isOnline}
+          isSyncing={isSyncing}
+          pendingSyncCount={pendingSyncCount}
+          onOpenOfflineQueue={() => setIsOfflineQueueOpen(true)}
           onSelectBranch={(b) => setActiveBranch(b)}
           onOpenReturns={() => setIsReturnOpen(true)}
           onLockTerminal={() => {
+            try {
+              window.sessionStorage.removeItem('pos_auth_token')
+            } catch {}
             setActiveCashier(null)
             toast.info(isAr ? 'تم قفل شاشة الكاشير' : 'Cashier terminal locked')
-          }}
-          onExitPOS={() => {
-            if (window.opener) {
-              window.close()
-            } else {
-              navigate({ to: '/dashboard' })
-            }
           }}
         />
       </div>
@@ -770,21 +1133,105 @@ export function POSTerminalView() {
           onAddToCart={handleAddToCart}
           onAddServiceToCart={handleAddServiceToCart}
           onBarcodeNotFound={handleBarcodeNotFound}
-          isScannerPaused={isCheckoutOpen || isReturnOpen || isHeldOrdersOpen || isInvoiceSearchOpen}
+          isLoading={isLoadingData && !hasLoadedOnce}
+          isScannerPaused={
+            isCheckoutOpen ||
+            isReturnOpen ||
+            isHeldOrdersOpen ||
+            isInvoiceSearchOpen ||
+            isOfflineQueueOpen
+          }
         />
 
-        <PosCart
-          cartItems={cartItems}
-          discountPercent={discountPercent}
-          onDiscountChange={setDiscountPercent}
-          onUpdateQuantity={handleUpdateQuantity}
-          onUpdateItemNote={handleUpdateItemNote}
-          onRemoveItem={handleRemoveItem}
-          onClearCart={handleClearCart}
-          onHoldOrder={handleHoldOrder}
-          onOpenCheckout={() => setIsCheckoutOpen(true)}
-        />
+        <div className='hidden lg:flex h-full min-h-0'>
+          <PosCart
+            cartItems={cartItems}
+            discountPercent={discountPercent}
+            onDiscountChange={setDiscountPercent}
+            onUpdateQuantity={handleUpdateQuantity}
+            onUpdateItemNote={handleUpdateItemNote}
+            onRemoveItem={handleRemoveItem}
+            onClearCart={handleClearCart}
+            onHoldOrder={handleHoldOrder}
+            onOpenCheckout={() => setIsCheckoutOpen(true)}
+          />
+        </div>
       </div>
+
+      {/* ── Mobile Sticky Bottom Cart & Checkout Bar (< lg) ── */}
+      <div
+        dir={dir}
+        className='lg:hidden fixed bottom-0 inset-x-0 z-40 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#1E1F20]/95 backdrop-blur-md border-t border-[#e8ece8] dark:border-neutral-800 shadow-[0_-8px_28px_rgba(0,0,0,0.08)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)]'
+      >
+        <div className='flex items-center gap-2.5 max-w-2xl mx-auto'>
+          {/* Open Cart Sheet Button */}
+          <button
+            type='button'
+            onClick={() => setIsMobileCartOpen(true)}
+            className='flex-1 h-12 px-3.5 rounded-[14px] bg-[#f2f5f2] dark:bg-[#282A2C] border border-[#e8ece8] dark:border-neutral-700 flex items-center justify-between gap-2 active:scale-[0.98] transition-all cursor-pointer min-w-0'
+          >
+            <div className='flex items-center gap-2 min-w-0'>
+              <div className='relative size-8 rounded-xl bg-[#101410] dark:bg-white text-white dark:text-black flex items-center justify-center shrink-0'>
+                <ShoppingBag className='size-4' />
+                {mobileCartCount > 0 && (
+                  <span className='absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00d632] text-black font-mono text-[10px] font-black flex items-center justify-center'>
+                    {mobileCartCount}
+                  </span>
+                )}
+              </div>
+              <div className='text-start min-w-0 leading-tight'>
+                <span className='block text-[11px] font-bold text-[#7a827b] dark:text-neutral-400 truncate'>
+                  {isAr ? 'السلة' : 'Cart'} ({mobileCartCount})
+                </span>
+                <span dir='ltr' className='block font-mono text-sm font-black text-[#101410] dark:text-white truncate'>
+                  E£ {mobileGrandTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+            <ChevronUp className='size-4 text-[#7a827b] dark:text-neutral-400 shrink-0' />
+          </button>
+
+          {/* Direct Pay / Checkout Button */}
+          <button
+            type='button'
+            disabled={cartItems.length === 0}
+            onClick={() => setIsCheckoutOpen(true)}
+            className='h-12 px-5 rounded-[14px] bg-[#00d632] hover:bg-[#00c42e] text-black font-black text-sm shadow-sm disabled:opacity-40 active:scale-[0.98] transition-all cursor-pointer shrink-0'
+          >
+            {isAr ? 'دفع' : 'Pay'}
+          </button>
+        </div>
+      </div>
+
+      {/* ── Mobile Full Cart Bottom Sheet (< lg) ── */}
+      <Sheet open={isMobileCartOpen} onOpenChange={setIsMobileCartOpen}>
+        <SheetContent
+          side='bottom'
+          className='lg:hidden h-[86dvh] p-0 rounded-t-[26px] border-t border-[#e8ece8] dark:border-neutral-800 bg-white dark:bg-[#1E1F20] overflow-hidden flex flex-col'
+        >
+          <SheetTitle className='sr-only'>{isAr ? 'سلة المشتريات' : 'POS Cart'}</SheetTitle>
+          <div className='w-10 h-1.5 rounded-full bg-neutral-300 dark:bg-neutral-700 mx-auto my-2.5 shrink-0' />
+          <div className='flex-1 min-h-0 px-2 pb-2'>
+            <PosCart
+              cartItems={cartItems}
+              discountPercent={discountPercent}
+              onDiscountChange={setDiscountPercent}
+              onUpdateQuantity={handleUpdateQuantity}
+              onUpdateItemNote={handleUpdateItemNote}
+              onRemoveItem={handleRemoveItem}
+              onClearCart={handleClearCart}
+              onHoldOrder={(lbl) => {
+                handleHoldOrder(lbl)
+                setIsMobileCartOpen(false)
+              }}
+              onOpenCheckout={() => {
+                setIsMobileCartOpen(false)
+                setIsCheckoutOpen(true)
+              }}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* ── Checkout & Thermal Receipt Modal ── */}
       <PosCheckoutModal
@@ -838,8 +1285,14 @@ export function POSTerminalView() {
         merchantId={activeMerchant.id}
         branchId={activeBranch?.id || null}
         onReturnComplete={() => {
-          fetchFromBackend().catch(() => {})
+          bootstrapPos(true).catch(() => {})
         }}
+      />
+
+      {/* ── Offline Mode & Sync Queue Modal ── */}
+      <PosOfflineQueueModal
+        isOpen={isOfflineQueueOpen}
+        onClose={() => setIsOfflineQueueOpen(false)}
       />
     </div>
   )

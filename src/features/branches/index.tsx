@@ -48,6 +48,7 @@ import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
+import { TableLoadingRows } from '@/components/global-loading-bar'
 import { useSaaSStore } from '@/lib/saas-store'
 import { getQRCodeSvg } from '@/lib/qr-generator'
 import { Branch } from '@/types/saas'
@@ -55,6 +56,8 @@ import { toast } from 'sonner'
 
 export function BranchesView() {
   const {
+    isLoadingData,
+    hasLoadedOnce,
     currentUser,
     merchants,
     branches,
@@ -257,7 +260,9 @@ export function BranchesView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredBranches.length === 0 ? (
+                {isLoadingData && !hasLoadedOnce && branches.length === 0 ? (
+                  <TableLoadingRows cols={6} rows={5} />
+                ) : filteredBranches.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='h-40 text-center text-muted-foreground text-xs'>
                       <Store className='size-8 mx-auto mb-2 opacity-25' />

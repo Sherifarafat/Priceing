@@ -34,6 +34,7 @@ import { Switch } from '@/components/ui/switch'
 import { CustomizedInvoiceView } from '@/features/invoices/components/customized-invoice-view'
 import { useDirection } from '@/context/direction-provider'
 import { api } from '@/lib/api-client'
+import { lookupOfflineClientByPhone } from '@/lib/pos-offline-db'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
 import type { Merchant, Branch, User, Invoice, InvoiceTemplate } from '@/types/saas'
 import type { POSCartItem, PaymentMethod, SinglePaymentMethod, SplitPaymentEntry } from '../types'
@@ -238,7 +239,14 @@ export function PosCheckoutModal({
           setClientLookupSource(null)
         }
       } catch {
-        if (!cancelled) setClientLookupSource(null)
+        // Offline fallback: look up cached clients directly in IndexedDB
+        const offlineMatch = await lookupOfflineClientByPhone(merchant.id, customerPhone.trim())
+        if (!cancelled && offlineMatch.name) {
+          setCustomerName((prev) => (prev.trim() ? prev : offlineMatch.name || ''))
+          setClientLookupSource(offlineMatch.source)
+        } else if (!cancelled) {
+          setClientLookupSource(null)
+        }
       } finally {
         if (!cancelled) setIsLookingUpClient(false)
       }
@@ -410,9 +418,18 @@ export function PosCheckoutModal({
     setStage('success')
     playCashRegisterSound()
 
-    // Auto-send WhatsApp PDF if enabled during checkout
+    // Auto-send WhatsApp PDF if enabled during checkout (skip gracefully if offline)
     if (autoSendWhatsApp && customerPhone.trim()) {
-      sendWhatsAppForInvoice(inv, customerPhone, false).catch(() => {})
+      const isOfflineInv = inv.id.startsWith('off-inv-') || (typeof navigator !== 'undefined' && navigator.onLine === false)
+      if (isOfflineInv) {
+        toast.info(
+          isAr
+            ? 'الفاتورة محفوظة أوفلاين — إرسال واتساب يتطلب اتصال بالإنترنت'
+            : 'Invoice saved offline — WhatsApp sending requires an internet connection'
+        )
+      } else {
+        sendWhatsAppForInvoice(inv, customerPhone, false).catch(() => {})
+      }
     }
 
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current)
@@ -584,19 +601,27 @@ export function PosCheckoutModal({
       <Dialog open={isOpen} onOpenChange={(open) => !open && !completedInvoice && onClose()}>
         <DialogContent
           dir='ltr'
-          className='!max-w-[72vw] !w-[72vw] !h-[80vh] !max-h-[80vh] rounded-[26px] border border-[#e8ece8] dark:border-neutral-800 p-4 sm:p-5 shadow-2xl overflow-hidden flex flex-col bg-white dark:bg-[#1E1F20] text-[#101410] dark:text-neutral-100'
+          className='!max-w-[100vw] !w-screen !h-[100dvh] !max-h-[100dvh] !rounded-none border-0 lg:!max-w-[72vw] lg:!w-[72vw] lg:!h-[80vh] lg:!max-h-[80vh] lg:!rounded-[26px] lg:border border-[#e8ece8] dark:border-neutral-800 p-3 sm:p-5 shadow-2xl overflow-hidden flex flex-col bg-white dark:bg-[#1E1F20] text-[#101410] dark:text-neutral-100'
         >
-          {/* Fixed 50 / 50 Split: Left = Full Strong Green Amount Display & 3D Flip Invoice | Right = Checkout Form & Controls */}
-          <div className='grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-0 h-full overflow-hidden'>
+          {/* Responsive Split: Mobile = Vertical Scrollable | Desktop (lg+) = Exact 50/50 Left Green + Right Form */}
+          <div className='grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-5 flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden'>
             {/* ═══════════════════════════════════════════════════════════════ */}
-            {/* LEFT HALF: Full Bold Green Amount Display → Success → 3D Flip Receipt */}
+            {/* LEFT HALF (Top on Mobile): Full Bold Green Amount Display → Success → 3D Flip Receipt */}
             {/* ═══════════════════════════════════════════════════════════════ */}
-            <div className='pos-flip-scene min-h-[280px] lg:min-h-0 h-full'>
+            <div
+              className={`pos-flip-scene shrink-0 lg:h-full ${
+                stage === 'receipt'
+                  ? 'min-h-[420px] sm:min-h-[480px] lg:min-h-0'
+                  : stage === 'success'
+                    ? 'min-h-[300px] lg:min-h-0'
+                    : 'min-h-[168px] sm:min-h-[200px] lg:min-h-0'
+              }`}
+            >
               <div className={`pos-flip-card ${isFlippedToReceipt ? 'is-flipped' : ''}`}>
                 {/* ── FRONT FACE: Full Strong Green Background + Black Amount Due / Success ── */}
                 <div
                   dir={dir}
-                  className='pos-flip-face rounded-[24px] border-2 border-[#3EEA85] bg-gradient-to-br from-[#00d632] via-[#00c42e] to-[#00ad28] text-black shadow-[0_12px_48px_rgba(0,196,48,0.25)] flex flex-col justify-between p-6 sm:p-10 overflow-hidden'
+                  className='pos-flip-face rounded-[20px] sm:rounded-[24px] border-2 border-[#3EEA85] bg-gradient-to-br from-[#00d632] via-[#00c42e] to-[#00ad28] text-black shadow-[0_12px_48px_rgba(0,196,48,0.25)] flex flex-col justify-between p-4 sm:p-8 lg:p-10 overflow-hidden'
                 >
                   {/* Top Bar: Branch & Payment Mode */}
                   <div className='flex items-center justify-between gap-3'>
@@ -776,9 +801,9 @@ export function PosCheckoutModal({
             </div>
 
             {/* ═══════════════════════════════════════════════════════════════ */}
-            {/* RIGHT HALF: Checkout Form / Post-Payment Controls               */}
+            {/* RIGHT HALF (Bottom on Mobile): Checkout Form / Post-Payment Controls */}
             {/* ═══════════════════════════════════════════════════════════════ */}
-            <div dir={dir} className='flex flex-col min-h-0 h-full overflow-hidden'>
+            <div dir={dir} className='flex flex-col min-h-0 lg:h-full lg:overflow-hidden'>
               {!completedInvoice ? (
                 <>
                   <DialogHeader className='text-start shrink-0 pb-3 border-b border-[#e8ece8] dark:border-neutral-800'>

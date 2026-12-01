@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ExternalLink } from 'lucide-react'
+import { useSaaSStore } from '@/lib/saas-store'
 import {
   Collapsible,
   CollapsibleContent,
@@ -64,7 +65,32 @@ function NavBadge({ children }: { children: ReactNode }) {
 
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
   const { setOpenMobile } = useSidebar()
+  const { currentUser, merchants } = useSaaSStore()
   const isActive = checkIsActive(href, item)
+
+  // POS always launches as an isolated merchant-specific standalone tab (never shares portal history)
+  if (item.url === '/pos') {
+    const merchantId = currentUser.merchantId || merchants[0]?.id || ''
+    const posHref = merchantId ? `/pos?merchantId=${encodeURIComponent(merchantId)}` : '/pos'
+    return (
+      <SidebarMenuItem className='my-[1px]'>
+        <SidebarMenuButton asChild isActive={false} tooltip={item.title}>
+          <a
+            href={posHref}
+            target='_blank'
+            rel='noopener noreferrer'
+            onClick={() => setOpenMobile(false)}
+            className='flex items-center gap-2.5'
+          >
+            {item.icon && <item.icon className='size-4 shrink-0' />}
+            <span className='flex-1 truncate font-medium'>{item.title}</span>
+            <ExternalLink className='size-3 text-muted-foreground/70 shrink-0' />
+          </a>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    )
+  }
+
   return (
     <SidebarMenuItem className='my-[1px]'>
       <SidebarMenuButton

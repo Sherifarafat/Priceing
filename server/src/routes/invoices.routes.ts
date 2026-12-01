@@ -5,6 +5,43 @@ import { upsertClientFromPhone } from './clients.routes.js'
 
 const router = Router()
 
+function isDbConnectivityError(err: any): boolean {
+  const code = String(err?.code || '')
+  const msg = String(err?.message || '').toLowerCase()
+  return (
+    code === 'P1001' ||
+    code === 'P1002' ||
+    code === 'P1008' ||
+    code === 'P1017' ||
+    msg.includes("can't reach database server") ||
+    msg.includes('server has closed the connection') ||
+    msg.includes('connection timed out') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound') ||
+    msg.includes('etimedout') ||
+    msg.includes('econnreset')
+  )
+}
+
+async function generateUniqueInvoiceNumber(dateObj: Date): Promise<string> {
+  const dateStr = dateObj.toISOString().slice(0, 10).replace(/-/g, '')
+  const prefix = `INV-${dateStr}-`
+  const latest = await prisma.invoice.findFirst({
+    where: { invoiceNumber: { startsWith: prefix } },
+    orderBy: { invoiceNumber: 'desc' },
+    select: { invoiceNumber: true },
+  })
+  let nextSeq = 1
+  if (latest?.invoiceNumber) {
+    const tail = latest.invoiceNumber.slice(prefix.length)
+    const parsed = parseInt(tail, 10)
+    if (Number.isFinite(parsed) && parsed > 0) {
+      nextSeq = parsed + 1
+    }
+  }
+  return `${prefix}${String(nextSeq).padStart(4, '0')}`
+}
+
 interface ReturnPinRecord {
   requireManagerPin: boolean
   managerPin: string
@@ -532,6 +569,9 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
     targetMerchantId = validMerchant.id
 
     const {
+      clientOpId,
+      fromOfflineSync = false,
+      issuedAt,
       branchId,
       customerName,
       customerPhone,
@@ -547,6 +587,24 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       notes,
       items = [],
     } = req.body
+
+    const cleanClientOpId =
+      typeof clientOpId === 'string' && clientOpId.trim() ? clientOpId.trim() : null
+
+    // Idempotency guard: if this offline operation was already synced previously, return it directly
+    if (cleanClientOpId) {
+      const existingByOp = await prisma.invoice.findUnique({
+        where: { clientOpId: cleanClientOpId },
+        include: {
+          merchant: { select: { id: true, name: true, logo: true } },
+          branch: { select: { id: true, name: true, address: true } },
+          items: true,
+        },
+      })
+      if (existingByOp) {
+        return res.status(200).json(existingByOp)
+      }
+    }
 
     // Verify or safely register branchId so foreign key constraint is never violated
     let validBranchId: string | null = null
@@ -575,10 +633,8 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // Generate unique invoice number: INV-YYYYMMDD-XXXX
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const count = await prisma.invoice.count()
-    const invoiceNumber = `INV-${dateStr}-${String(count + 1).padStart(4, '0')}`
+    // Preserve exact sale timestamp for offline synced invoices
+    const parsedIssuedAt = issuedAt && !Number.isNaN(Date.parse(issuedAt)) ? new Date(issuedAt) : new Date()
 
     // Aggregate requested quantities per real productId (services have productId = null)
     const requestedQtyByProduct = new Map<string, number>()
@@ -589,78 +645,161 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       requestedQtyByProduct.set(pid, (requestedQtyByProduct.get(pid) || 0) + qty)
     }
 
-    const invoice = await prisma.$transaction(async (tx) => {
-      // 1. Validate & atomically deduct stock for every product item
-      for (const [pid, qty] of requestedQtyByProduct.entries()) {
-        const prod = await tx.product.findUnique({
-          where: { id: pid },
-          select: { id: true, name: true, stocks: true },
-        })
-        if (!prod) continue
+    // Collision-safe invoice creation (retries once on rare concurrent invoiceNumber P2002)
+    let invoice: any = null
+    let stockDiscrepancies: Array<{ productId: string; name: string; available: number; sold: number }> = []
 
-        const available = Number(prod.stocks ?? 0)
-        if (available <= 0) {
-          const err: any = new Error(
-            `المنتج "${prod.name}" غير متوفر بالمخزن (الكمية 0) ولا يمكن إتمام بيعه.`
-          )
-          err.statusCode = 400
-          throw err
-        }
-        if (available < qty) {
-          const err: any = new Error(
-            `الكمية المطلوبة من "${prod.name}" (${qty}) أكبر من المتاح بالمخزن (${available}).`
-          )
-          err.statusCode = 400
-          throw err
-        }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const baseNumber = await generateUniqueInvoiceNumber(parsedIssuedAt)
+      const invoiceNumber =
+        attempt === 0
+          ? baseNumber
+          : `${baseNumber}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
 
-        await tx.product.update({
-          where: { id: prod.id },
-          data: { stocks: { decrement: qty } },
+      try {
+        stockDiscrepancies = []
+        invoice = await prisma.$transaction(async (tx) => {
+          // Double-check idempotency inside transaction
+          if (cleanClientOpId) {
+            const dup = await tx.invoice.findUnique({
+              where: { clientOpId: cleanClientOpId },
+              include: {
+                merchant: { select: { id: true, name: true, logo: true } },
+                branch: { select: { id: true, name: true, address: true } },
+                items: true,
+              },
+            })
+            if (dup) return dup
+          }
+
+          // 1. Validate & atomically deduct stock for every product item
+          for (const [pid, qty] of requestedQtyByProduct.entries()) {
+            const prod = await tx.product.findUnique({
+              where: { id: pid },
+              select: { id: true, name: true, stocks: true },
+            })
+            if (!prod) continue
+
+            const available = Number(prod.stocks ?? 0)
+            if (fromOfflineSync) {
+              // Offline sale was already physically completed & paid — clamp at 0 and record discrepancy if any
+              if (available < qty) {
+                stockDiscrepancies.push({
+                  productId: prod.id,
+                  name: prod.name,
+                  available,
+                  sold: qty,
+                })
+              }
+              const nextStock = Math.max(0, available - qty)
+              await tx.product.update({
+                where: { id: prod.id },
+                data: { stocks: nextStock },
+              })
+            } else {
+              if (available <= 0) {
+                const err: any = new Error(
+                  `المنتج "${prod.name}" غير متوفر بالمخزن (الكمية 0) ولا يمكن إتمام بيعه.`
+                )
+                err.statusCode = 400
+                throw err
+              }
+              if (available < qty) {
+                const err: any = new Error(
+                  `الكمية المطلوبة من "${prod.name}" (${qty}) أكبر من المتاح بالمخزن (${available}).`
+                )
+                err.statusCode = 400
+                throw err
+              }
+
+              await tx.product.update({
+                where: { id: prod.id },
+                data: { stocks: { decrement: qty } },
+              })
+            }
+          }
+
+          // 2. Create invoice & line items
+          return tx.invoice.create({
+            data: {
+              clientOpId: cleanClientOpId,
+              invoiceNumber,
+              merchantId: targetMerchantId,
+              branchId: validBranchId,
+              customerName: customerName ? customerName.trim() : null,
+              customerPhone: customerPhone ? customerPhone.trim() : null,
+              customerTaxNo: customerTaxNo ? customerTaxNo.trim() : null,
+              paymentMethod: paymentMethod || 'CASH',
+              status: status || 'PAID',
+              subtotal: Number(subtotal) || 0,
+              taxTotal: Number(taxTotal) || 0,
+              feesTotal: Number(feesTotal) || 0,
+              discountTotal: Number(discountTotal) || 0,
+              grandTotal: Number(grandTotal) || 0,
+              appliedFees: appliedFees
+                ? typeof appliedFees === 'string'
+                  ? appliedFees
+                  : JSON.stringify(appliedFees)
+                : null,
+              notes: notes ? notes.trim() : null,
+              issuedAt: parsedIssuedAt,
+              items: {
+                create: items.map((it: any) => ({
+                  productId: it.productId || null,
+                  productName: it.productName || 'Product',
+                  barcode: it.barcode || null,
+                  quantity: Number(it.quantity) || 1,
+                  unitPrice: Number(it.unitPrice) || 0,
+                  totalPrice: Number(it.totalPrice) || 0,
+                  feeIds: it.feeIds ? JSON.stringify(it.feeIds) : null,
+                })),
+              },
+            },
+            include: {
+              merchant: { select: { id: true, name: true, logo: true } },
+              branch: { select: { id: true, name: true, address: true } },
+              items: true,
+            },
+          })
         })
+        break
+      } catch (txErr: any) {
+        if (txErr?.code === 'P2002') {
+          const target = String(txErr?.meta?.target || '')
+          if (cleanClientOpId && target.includes('clientOpId')) {
+            const existingByOp = await prisma.invoice.findUnique({
+              where: { clientOpId: cleanClientOpId },
+              include: {
+                merchant: { select: { id: true, name: true, logo: true } },
+                branch: { select: { id: true, name: true, address: true } },
+                items: true,
+              },
+            })
+            if (existingByOp) return res.status(200).json(existingByOp)
+          }
+          if (attempt < 2) continue
+        }
+        throw txErr
       }
+    }
 
-      // 2. Create invoice & line items
-      return tx.invoice.create({
-        data: {
-          invoiceNumber,
-          merchantId: targetMerchantId,
-          branchId: validBranchId,
-          customerName: customerName ? customerName.trim() : null,
-          customerPhone: customerPhone ? customerPhone.trim() : null,
-          customerTaxNo: customerTaxNo ? customerTaxNo.trim() : null,
-          paymentMethod: paymentMethod || 'CASH',
-          status: status || 'PAID',
-          subtotal: Number(subtotal) || 0,
-          taxTotal: Number(taxTotal) || 0,
-          feesTotal: Number(feesTotal) || 0,
-          discountTotal: Number(discountTotal) || 0,
-          grandTotal: Number(grandTotal) || 0,
-          appliedFees: appliedFees
-            ? typeof appliedFees === 'string'
-              ? appliedFees
-              : JSON.stringify(appliedFees)
-            : null,
-          notes: notes ? notes.trim() : null,
-          items: {
-            create: items.map((it: any) => ({
-              productId: it.productId || null,
-              productName: it.productName || 'Product',
-              barcode: it.barcode || null,
-              quantity: Number(it.quantity) || 1,
-              unitPrice: Number(it.unitPrice) || 0,
-              totalPrice: Number(it.totalPrice) || 0,
-              feeIds: it.feeIds ? JSON.stringify(it.feeIds) : null,
-            })),
+    if (stockDiscrepancies.length > 0 && invoice) {
+      await prisma.auditLog
+        .create({
+          data: {
+            actorUserId: req.user?.id || 'offline-sync',
+            actorEmail: req.user?.email || 'offline-sync@pos.local',
+            actionType: 'OFFLINE_SYNC_STOCK_DISCREPANCY',
+            entityType: 'Invoice',
+            entityId: invoice.id,
+            newValues: JSON.stringify({
+              invoiceNumber: invoice.invoiceNumber,
+              discrepancies: stockDiscrepancies,
+            }),
           },
-        },
-        include: {
-          merchant: { select: { id: true, name: true, logo: true } },
-          branch: { select: { id: true, name: true, address: true } },
-          items: true,
-        },
-      })
-    })
+        })
+        .catch(() => {})
+    }
 
     // Auto-register / update non-duplicate Client when invoice includes a phone number
     let resolvedCustomerName = customerName ? String(customerName).trim() : null
@@ -693,6 +832,12 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     res.status(201).json(invoice)
   } catch (error: any) {
+    if (isDbConnectivityError(error)) {
+      return res.status(503).json({
+        offline: true,
+        error: 'Database unreachable — switch to offline queue',
+      })
+    }
     const statusCode = error?.statusCode === 400 ? 400 : 500
     res.status(statusCode).json({ error: error.message })
   }

@@ -4,6 +4,22 @@ import { authenticate, AuthRequest } from '../middleware/auth.middleware.js'
 
 const router = Router()
 
+function isDbOfflineError(err: any): boolean {
+  const code = String(err?.code || '')
+  const msg = String(err?.message || '').toLowerCase()
+  return (
+    code === 'P1001' ||
+    code === 'P1002' ||
+    code === 'P1008' ||
+    code === 'P1017' ||
+    msg.includes("can't reach database server") ||
+    msg.includes('connection timed out') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound') ||
+    msg.includes('etimedout')
+  )
+}
+
 function formatHeldOrder(row: any) {
   let items: any[] = []
   try {
@@ -45,6 +61,9 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     res.json(rows.map(formatHeldOrder))
   } catch (error: any) {
+    if (isDbOfflineError(error)) {
+      return res.status(503).json({ offline: true, error: 'Database unreachable' })
+    }
     res.status(500).json({ error: error.message || 'Failed to load held orders' })
   }
 })
@@ -81,6 +100,9 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     res.status(201).json(formatHeldOrder(created))
   } catch (error: any) {
+    if (isDbOfflineError(error)) {
+      return res.status(503).json({ offline: true, error: 'Database unreachable' })
+    }
     res.status(400).json({ error: error.message || 'Failed to save held order' })
   }
 })
@@ -104,6 +126,9 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res: Response) => {
     await prisma.heldOrder.delete({ where: { id } })
     res.json({ success: true, id })
   } catch (error: any) {
+    if (isDbOfflineError(error)) {
+      return res.status(503).json({ offline: true, error: 'Database unreachable' })
+    }
     res.status(400).json({ error: error.message || 'Failed to delete held order' })
   }
 })

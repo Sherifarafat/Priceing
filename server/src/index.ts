@@ -16,9 +16,11 @@ import offersRoutes from './routes/offers.routes.js'
 import whatsappRoutes from './routes/whatsapp.routes.js'
 import clientsRoutes from './routes/clients.routes.js'
 import heldOrdersRoutes from './routes/held-orders.routes.js'
+import posRoutes from './routes/pos.routes.js'
 import ttsRoutes from './routes/tts.routes.js'
 import aiRoutes from './routes/ai.routes.js'
 import { restoreExistingWhatsAppSessions } from './services/whatsapp.service.js'
+import { prisma } from './lib/prisma.js'
 
 dotenv.config()
 
@@ -43,6 +45,26 @@ app.get('/api/health', (req, res) => {
   })
 })
 
+// Live Database Connectivity Check (used by POS Offline Mode to detect Supabase/ISP outage)
+app.get('/api/health/db', async (_req, res) => {
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('DB health probe timed out')), 4000)
+      ),
+    ])
+    res.json({ ok: true, db: 'connected', timestamp: new Date().toISOString() })
+  } catch (err: any) {
+    res.status(503).json({
+      ok: false,
+      offline: true,
+      db: 'disconnected',
+      error: err?.message || 'Database unreachable',
+    })
+  }
+})
+
 // Mount Routes
 app.use('/api/auth', authRoutes)
 app.use('/api/merchants', merchantsRoutes)
@@ -59,6 +81,7 @@ app.use('/api/offers', offersRoutes)
 app.use('/api/whatsapp', whatsappRoutes)
 app.use('/api/clients', clientsRoutes)
 app.use('/api/held-orders', heldOrdersRoutes)
+app.use('/api/pos', posRoutes)
 app.use('/api/tts', ttsRoutes)
 app.use('/api/ai', aiRoutes)
 
