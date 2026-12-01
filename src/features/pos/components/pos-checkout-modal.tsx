@@ -418,7 +418,7 @@ export function PosCheckoutModal({
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current)
     flipTimerRef.current = window.setTimeout(() => {
       setStage('receipt')
-    }, 1250)
+    }, 1450)
   }
 
   const handleConfirmCheckout = async () => {
@@ -507,6 +507,56 @@ export function PosCheckoutModal({
           65% { transform: scale(1.12); opacity: 1; }
           100% { transform: scale(1); opacity: 1; }
         }
+        @keyframes posCheckStroke {
+          0% {
+            stroke-dashoffset: 1;
+            opacity: 0;
+          }
+          12% {
+            opacity: 1;
+          }
+          100% {
+            stroke-dashoffset: 0;
+            opacity: 1;
+          }
+        }
+        @keyframes posCheckScale {
+          0% {
+            transform: scale(0.82);
+          }
+          65% {
+            transform: scale(1.06);
+          }
+          100% {
+            transform: scale(1);
+          }
+        }
+        @keyframes posSuccessFadeUp {
+          0% {
+            opacity: 0;
+            transform: translateY(10px);
+          }
+          100% {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        .pos-check-svg {
+          animation: posCheckScale 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .pos-check-draw {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+          animation: posCheckStroke 0.55s cubic-bezier(0.65, 0, 0.35, 1) 0.08s forwards;
+        }
+        .pos-success-text {
+          opacity: 0;
+          animation: posSuccessFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+        }
+        .pos-success-meta {
+          opacity: 0;
+          animation: posSuccessFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
+        }
         .pos-flip-scene {
           perspective: 1800px;
         }
@@ -576,22 +626,38 @@ export function PosCheckoutModal({
                   <div className='flex-1 flex flex-col items-center justify-center text-center relative my-4'>
                     {stage === 'success' ? (
                       <div className='flex flex-col items-center justify-center space-y-5'>
-                        <div className='size-24 rounded-full bg-black text-[#3EEA85] flex items-center justify-center shadow-lg'>
-                          <CheckCircle2 className='size-12 stroke-[2.5]' />
-                        </div>
+                        <svg
+                          viewBox='0 0 80 80'
+                          fill='none'
+                          aria-hidden='true'
+                          className='size-24 sm:size-28 text-black overflow-visible pos-check-svg'
+                        >
+                          <path
+                            d='M16 42.5L32.5 58.5L65 23'
+                            pathLength={1}
+                            stroke='currentColor'
+                            strokeWidth='3.5'
+                            strokeLinecap='round'
+                            strokeLinejoin='round'
+                            className='pos-check-draw'
+                          />
+                        </svg>
 
-                        <div className='space-y-1.5'>
-                          <h2 className='text-3xl sm:text-4xl font-black text-black tracking-tight'>
-                            {isAr ? 'تمت عملية الدفع بنجاح!' : 'Payment Successful!'}
+                        <div className='space-y-1.5 pos-success-text'>
+                          <h2
+                            dir='ltr'
+                            className='text-4xl sm:text-5xl font-light text-black tracking-[0.04em]'
+                          >
+                            Success
                           </h2>
-                          <p className='text-sm sm:text-base font-bold text-black/75'>
+                          <p className='text-xs sm:text-sm font-light text-black/70'>
                             {isAr ? 'جاري عرض الفاتورة...' : 'Opening your invoice...'}
                           </p>
                         </div>
 
                         <div
                           dir='ltr'
-                          className='px-5 py-2 rounded-full bg-black/15 border border-black/20 font-mono text-sm sm:text-base font-black text-black'
+                          className='pos-success-meta px-4 py-1.5 rounded-full bg-black/10 border border-black/15 font-mono text-xs sm:text-sm font-medium text-black/85'
                         >
                           #{completedInvoice?.invoiceNumber} · {displayTotal.toFixed(2)} LE.
                         </div>
