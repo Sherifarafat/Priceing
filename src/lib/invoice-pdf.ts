@@ -1,4 +1,5 @@
 import type { Branch, Invoice, InvoiceTemplate, Merchant } from '@/types/saas'
+import { parseInvoiceMeta } from '@/features/pos/lib/pos-pricing'
 
 interface GenerateInvoicePdfOptions {
   invoice: Invoice
@@ -286,7 +287,15 @@ export async function generateInvoicePdfBase64({
   const tableHeaderH = 30
   const rowH = 38
   const tableBodyH = Math.max(1, items.length) * rowH
-  const summaryH = isGiftReceipt ? 52 : showTaxDetails ? 86 : 64
+  const invoiceMeta = parseInvoiceMeta(invoice.appliedFees)
+  const extraSummaryRows =
+    (Number(invoice.discountTotal) > 0 ? 1 : 0) +
+    (showTaxDetails
+      ? invoiceMeta.fees.length > 0
+        ? invoiceMeta.fees.length
+        : (Number(invoice.taxTotal) > 0 ? 1 : 0) + (Number(invoice.feesTotal) > 0 ? 1 : 0)
+      : 0)
+  const summaryH = isGiftReceipt ? 52 : 64 + extraSummaryRows * 22
   const footerQrH =
     showQrCode && qrPosition !== 'HEADER_RIGHT'
       ? qrPosition === 'FOOTER_CENTER'
@@ -688,9 +697,27 @@ export async function generateInvoicePdfBase64({
       y += bold ? 24 : 20
     }
 
-    drawTotalRow('المجموع الفرعي:', formatPrice(invoice.subtotal))
+    drawTotalRow(
+      Number(invoice.discountTotal) > 0 ? 'المجموع قبل الخصم:' : 'المجموع الفرعي:',
+      formatPrice(invoice.subtotal)
+    )
+    if (Number(invoice.discountTotal) > 0) {
+      drawTotalRow('إجمالي الخصم:', `-${formatPrice(invoice.discountTotal)}`, false, '#059669')
+    }
     if (showTaxDetails) {
-      drawTotalRow('ضريبة القيمة المضافة (14%):', formatPrice(invoice.taxTotal))
+      if (invoiceMeta.fees.length > 0) {
+        for (const fee of invoiceMeta.fees) {
+          const label = `${fee.name} (${fee.type === 'PERCENTAGE' ? `${fee.value}%` : formatPrice(fee.value)}):`
+          drawTotalRow(label, formatPrice(fee.amount))
+        }
+      } else {
+        if (Number(invoice.taxTotal) > 0) {
+          drawTotalRow('ضريبة القيمة المضافة:', formatPrice(invoice.taxTotal))
+        }
+        if (Number(invoice.feesTotal) > 0) {
+          drawTotalRow('رسوم إضافية:', formatPrice(invoice.feesTotal))
+        }
+      }
     }
 
     ctx.strokeStyle = '#D4D4D8'

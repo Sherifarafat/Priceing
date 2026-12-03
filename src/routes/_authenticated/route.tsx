@@ -2,9 +2,17 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useAuthStore } from '@/stores/auth-store'
 import { AuthenticatedLayout } from '@/components/layout/authenticated-layout'
 import { getLockedPosMerchantId } from '@/lib/pos-lock'
+import { clearLocalDemoSession, isLocalDemoExpired } from '@/lib/local-demo-sandbox'
 
 export const Route = createFileRoute('/_authenticated')({
   beforeLoad: ({ location }) => {
+    if (isLocalDemoExpired()) {
+      clearLocalDemoSession()
+      throw redirect({
+        to: '/sign-up',
+      })
+    }
+
     const lockedMerchantId = getLockedPosMerchantId()
     if (lockedMerchantId) {
       throw redirect({

@@ -1,5 +1,11 @@
 import { Branch, Category, Merchant, Product, Offer, ServiceCategory, ServiceItem, SubService, ProductAddon, User, AuditLog, Fee, Invoice, InvoiceTemplate, ReturnPolicy, Client } from '@/types/saas'
 import { useGlobalLoadingStore } from './loading-store'
+import {
+  clearLocalDemoSession,
+  handleLocalDemoApiRequest,
+  isLocalDemoActive,
+  isLocalDemoExpired,
+} from './local-demo-sandbox'
 
 const BASE_URL = '/api'
 
@@ -57,6 +63,18 @@ async function request<T>(
   options: RequestInit & { silent?: boolean } = {},
   timeoutMs = 12000
 ): Promise<T> {
+  // ── 24-Hour Local Demo Sandbox Interceptor (Zero backend / DB leakage) ──
+  if (isLocalDemoExpired()) {
+    clearLocalDemoSession()
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/sign-up')) {
+      window.location.href = '/sign-up?demoExpired=1'
+    }
+    throw new ApiError('Your 24-hour Free Demo session has expired.', 401, false)
+  }
+  if (isLocalDemoActive()) {
+    return handleLocalDemoApiRequest<T>(endpoint, options)
+  }
+
   const { silent = false, ...fetchOptions } = options
   const method = (fetchOptions.method || 'GET').toUpperCase()
   const isMutation = method !== 'GET' && method !== 'HEAD'

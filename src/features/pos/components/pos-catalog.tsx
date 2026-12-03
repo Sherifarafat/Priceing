@@ -13,8 +13,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { Product, Category, ServiceCategory } from '@/types/saas'
+import type { Product, Category, ServiceCategory, Offer } from '@/types/saas'
 import type { POSCartItem } from '../types'
+import { resolveProductActiveOffer } from '../lib/pos-pricing'
 
 export interface PosSellableService {
   id: string
@@ -29,6 +30,7 @@ export interface PosSellableService {
 interface PosCatalogProps {
   products: Product[]
   categories: Category[]
+  offers?: Offer[]
   serviceCategories?: ServiceCategory[]
   services?: PosSellableService[]
   cartItems: POSCartItem[]
@@ -90,6 +92,7 @@ function extractScannerChar(e: KeyboardEvent): string | null {
 export function PosCatalog({
   products,
   categories,
+  offers = [],
   serviceCategories = [],
   services = [],
   cartItems,
@@ -579,6 +582,7 @@ export function PosCatalog({
               const stockQty = Math.max(0, prod.stocks ?? 0)
               const isOutOfStock = stockQty === 0
               const isLowStock = stockQty > 0 && stockQty <= 5
+              const activeOffer = resolveProductActiveOffer(prod, offers)
 
               return (
                 <button
@@ -624,15 +628,28 @@ export function PosCatalog({
                           </span>
                         </div>
                       ) : (
-                        <span
-                          className={`absolute top-1.5 start-1.5 px-2 py-0.5 rounded-full text-[10px] font-black font-mono backdrop-blur-xs shadow-2xs ${
-                            isLowStock
-                              ? 'bg-amber-500/90 text-white'
-                              : 'bg-black/65 text-white'
-                          }`}
-                        >
-                          {isAr ? `متبقي ${stockQty}` : `${stockQty} left`}
-                        </span>
+                        <>
+                          <span
+                            className={`absolute top-1.5 start-1.5 px-2 py-0.5 rounded-full text-[10px] font-black font-mono backdrop-blur-xs shadow-2xs ${
+                              isLowStock
+                                ? 'bg-amber-500/90 text-white'
+                                : 'bg-black/65 text-white'
+                            }`}
+                          >
+                            {isAr ? `متبقي ${stockQty}` : `${stockQty} left`}
+                          </span>
+                          {activeOffer && (
+                            <span
+                              dir='ltr'
+                              title={activeOffer.title}
+                              className='absolute bottom-1.5 end-1.5 px-2 py-0.5 rounded-full bg-[#00d632] text-[#061006] text-[10px] font-black font-mono shadow-xs'
+                            >
+                              {activeOffer.discountType === 'PERCENTAGE'
+                                ? `-${activeOffer.discountValue}%`
+                                : `-E£${activeOffer.discountValue}`}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
 
@@ -647,9 +664,20 @@ export function PosCatalog({
                     <span className='text-[9px] text-[#7a827b] dark:text-neutral-500 font-mono truncate max-w-[70px]'>
                       {prod.barcode || (isAr ? 'بدون باركود' : 'No code')}
                     </span>
-                    <strong className='text-xs font-black text-[#111] dark:text-white font-mono shrink-0' dir='ltr'>
-                      E£ {prod.price.toFixed(2)}
-                    </strong>
+                    {activeOffer ? (
+                      <div className='flex items-baseline gap-1.5 shrink-0' dir='ltr'>
+                        <span className='text-[10px] font-mono line-through text-[#8c948d] dark:text-neutral-500'>
+                          {activeOffer.originalPrice.toFixed(2)}
+                        </span>
+                        <strong className='text-xs font-black text-[#059624] dark:text-[#3EEA85] font-mono'>
+                          E£ {activeOffer.discountedPrice.toFixed(2)}
+                        </strong>
+                      </div>
+                    ) : (
+                      <strong className='text-xs font-black text-[#111] dark:text-white font-mono shrink-0' dir='ltr'>
+                        E£ {prod.price.toFixed(2)}
+                      </strong>
+                    )}
                   </div>
                 </button>
               )

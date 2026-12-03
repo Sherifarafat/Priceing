@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useSaaSStore } from '@/lib/saas-store'
+import { getLocalDemoState, isLocalDemoActive } from '@/lib/local-demo-sandbox'
 import { Branch, Merchant, Offer, Product, ProductActiveOffer, ShoppingItem } from '@/types/saas'
 
 function resolveClientProductOffer(
@@ -156,6 +157,17 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
   const [liveOffers, setLiveOffers] = React.useState<Offer[] | null>(null)
 
   const refreshLiveCatalog = React.useCallback(() => {
+    if (isLocalDemoActive()) {
+      const demo = getLocalDemoState()
+      if (demo) {
+        setLiveMerchants([demo.merchant])
+        setLiveBranches(demo.branches)
+        setLiveProducts(demo.products)
+        setLiveOffers(demo.offers)
+      }
+      return
+    }
+
     fetch('/api/scan/catalog')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -463,7 +475,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
       }
 
       // Live backend fallback lookup (catches newly added products without refreshing phone)
-      if (!found) {
+      if (!found && !isLocalDemoActive()) {
         try {
           const res = await fetch('/api/scan/lookup', {
             method: 'POST',
@@ -495,6 +507,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
         setScannedProduct(found)
         setNotFoundBarcode(null)
         // Silently sync freshest price & active offer from backend in background
+        if (!isLocalDemoActive())
         fetch('/api/scan/lookup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

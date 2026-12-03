@@ -1,5 +1,6 @@
 import { Barcode as BarcodeIcon, Gift } from 'lucide-react'
 import type { Invoice, InvoiceTemplate, Merchant, Branch } from '@/types/saas'
+import { parseInvoiceMeta } from '@/features/pos/lib/pos-pricing'
 
 interface CustomizedInvoiceViewProps {
   invoice: Invoice
@@ -33,6 +34,7 @@ export function CustomizedInvoiceView({
   const currencyPosition = template?.currencyPosition || 'AFTER'
 
   const businessName = template?.businessName || merchant?.name || 'GREEN STORE'
+  const invoiceMeta = parseInvoiceMeta(invoice.appliedFees)
   const logoUrl = template?.logoUrl || merchant?.logo || ''
   const showLogo = template?.showLogo !== false && !!logoUrl
   const taxNumber = template?.taxNumber || '300012345678901'
@@ -290,6 +292,9 @@ export function CustomizedInvoiceView({
               const unitPrice = item.unitPrice ?? 0
               const qty = item.quantity ?? 1
               const total = item.totalPrice ?? (item as any).total ?? qty * unitPrice
+              const itemDisc =
+                invoiceMeta.itemDiscounts[String(idx)] ||
+                (item.productId ? invoiceMeta.itemDiscounts[item.productId] : undefined)
               return (
                 <tr
                   key={idx}
@@ -301,6 +306,15 @@ export function CustomizedInvoiceView({
                     <div className={isGiftReceipt ? 'truncate max-w-[220px]' : 'truncate max-w-[150px]'}>
                       {itemName}
                     </div>
+                    {!isGiftReceipt && itemDisc && itemDisc.lineDiscountTotal > 0 && (
+                      <div className='text-[8px] font-bold text-emerald-700'>
+                        خصم {itemDisc.offerTitle} (
+                        {itemDisc.discountType === 'PERCENTAGE'
+                          ? `-${itemDisc.discountValue}%`
+                          : `-${formatPrice(itemDisc.discountValue)}`}
+                        )
+                      </div>
+                    )}
                     {item.barcode && (
                       <div className='text-[8px] text-zinc-400 font-mono'>{item.barcode}</div>
                     )}
@@ -309,11 +323,23 @@ export function CustomizedInvoiceView({
                     {qty}
                   </td>
                   {!isGiftReceipt && (
-                    <td className='py-1 px-2 text-left font-mono'>{formatPrice(unitPrice)}</td>
+                    <td className='py-1 px-2 text-left font-mono'>
+                      {itemDisc && itemDisc.originalUnitPrice > unitPrice && (
+                        <div className='text-[8px] line-through text-zinc-400 leading-tight'>
+                          {formatPrice(itemDisc.originalUnitPrice)}
+                        </div>
+                      )}
+                      <div>{formatPrice(unitPrice)}</div>
+                    </td>
                   )}
                   {!isGiftReceipt && (
                     <td className='py-1 px-2 text-left font-mono font-bold'>
-                      {formatPrice(total)}
+                      <div>{formatPrice(total)}</div>
+                      {itemDisc && itemDisc.lineDiscountTotal > 0 && (
+                        <div className='text-[8px] font-semibold text-emerald-700 leading-tight'>
+                          -{formatPrice(itemDisc.lineDiscountTotal)}
+                        </div>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -335,18 +361,43 @@ export function CustomizedInvoiceView({
         </div>
       ) : (
         <div className='border-t border-zinc-200 pt-2 flex flex-col items-start space-y-1 text-[10px]'>
-          <div className='flex justify-between w-full sm:w-48 text-zinc-600'>
-            <span>المجموع الفرعي:</span>
+          <div className='flex justify-between w-full sm:w-52 text-zinc-600'>
+            <span>{invoice.discountTotal > 0 ? 'المجموع قبل الخصم:' : 'المجموع الفرعي:'}</span>
             <span className='font-mono font-semibold'>{formatPrice(invoice.subtotal)}</span>
           </div>
-          {showTaxDetails && (
-            <div className='flex justify-between w-full sm:w-48 text-zinc-600'>
-              <span>ضريبة القيمة المضافة (14%):</span>
-              <span className='font-mono font-semibold'>{formatPrice(invoice.taxTotal)}</span>
+          {invoice.discountTotal > 0 && (
+            <div className='flex justify-between w-full sm:w-52 text-emerald-700 font-semibold'>
+              <span>إجمالي الخصم:</span>
+              <span className='font-mono'>-{formatPrice(invoice.discountTotal)}</span>
             </div>
           )}
+          {showTaxDetails && invoiceMeta.fees.length > 0 ? (
+            invoiceMeta.fees.map((fee) => (
+              <div key={fee.id} className='flex justify-between w-full sm:w-52 text-zinc-600'>
+                <span>
+                  {fee.name} ({fee.type === 'PERCENTAGE' ? `${fee.value}%` : formatPrice(fee.value)}):
+                </span>
+                <span className='font-mono font-semibold'>{formatPrice(fee.amount)}</span>
+              </div>
+            ))
+          ) : (
+            <>
+              {showTaxDetails && Number(invoice.taxTotal) > 0 && (
+                <div className='flex justify-between w-full sm:w-52 text-zinc-600'>
+                  <span>ضريبة القيمة المضافة:</span>
+                  <span className='font-mono font-semibold'>{formatPrice(invoice.taxTotal)}</span>
+                </div>
+              )}
+              {showTaxDetails && Number(invoice.feesTotal) > 0 && (
+                <div className='flex justify-between w-full sm:w-52 text-zinc-600'>
+                  <span>رسوم إضافية:</span>
+                  <span className='font-mono font-semibold'>{formatPrice(invoice.feesTotal)}</span>
+                </div>
+              )}
+            </>
+          )}
           <div
-            className='flex justify-between w-full sm:w-48 pt-1 border-t border-zinc-300 font-bold text-xs'
+            className='flex justify-between w-full sm:w-52 pt-1 border-t border-zinc-300 font-bold text-xs'
             style={{ color: primaryColor }}
           >
             <span>الإجمالي النهائي:</span>

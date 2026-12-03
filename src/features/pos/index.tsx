@@ -24,6 +24,7 @@ import {
 } from '@/lib/pos-offline-sync'
 import { getLockedPosMerchantId, lockStandalonePosTab } from '@/lib/pos-lock'
 import { useDirection } from '@/context/direction-provider'
+import { DemoModeBanner } from '@/components/layout/demo-mode-banner'
 import { PosPinScreen } from './components/pos-pin-screen'
 import { PosHeader } from './components/pos-header'
 import { PosCatalog, type PosSellableService } from './components/pos-catalog'
@@ -33,6 +34,7 @@ import { PosReturnModal } from './components/pos-return-modal'
 import { PosHeldOrdersModal } from './components/pos-held-orders-modal'
 import { PosInvoiceSearchModal } from './components/pos-invoice-search-modal'
 import { PosOfflineQueueModal } from './components/pos-offline-queue-modal'
+import { calculatePosTotals, type ItemDiscountMeta } from './lib/pos-pricing'
 import type { POSCartItem, PaymentMethod, HeldOrder } from './types'
 import type { Branch, User, Product, Invoice, Merchant, Category } from '@/types/saas'
 import { toast } from 'sonner'
@@ -88,6 +90,8 @@ export function POSTerminalView() {
     branches,
     products,
     categories,
+    fees,
+    offers,
     serviceCategories,
     serviceItems,
     subServices,
@@ -197,7 +201,6 @@ export function POSTerminalView() {
           offers: (snap.offers || []).filter((o) => o.merchantId === targetMerchantId),
           invoiceTemplate:
             snap.invoiceTemplate?.merchantId === targetMerchantId ? snap.invoiceTemplate : null,
-          clients: (snap.clients || []).filter((c) => c.merchantId === targetMerchantId),
           serviceCategories: snap.serviceCategories || [],
           serviceItems: snap.serviceItems || [],
           subServices: snap.subServices || [],
@@ -244,7 +247,6 @@ export function POSTerminalView() {
           fees: data.fees || [],
           offers: data.offers || [],
           invoiceTemplate: data.invoiceTemplate || null,
-          clients: data.clients || [],
           serviceCategories: data.serviceCategories || [],
           serviceItems: data.serviceItems || [],
           subServices: data.subServices || [],
@@ -336,7 +338,6 @@ export function POSTerminalView() {
   const [activeBranch, setActiveBranch] = React.useState<Branch | null>(null)
   const [activeCashier, setActiveCashier] = React.useState<User | null>(null)
   const [cartItems, setCartItems] = React.useState<POSCartItem[]>([])
-  const [discountPercent, setDiscountPercent] = React.useState<number>(0)
   const [isCheckoutOpen, setIsCheckoutOpen] = React.useState(false)
   const [isMobileCartOpen, setIsMobileCartOpen] = React.useState(false)
   const [isHeldOrdersOpen, setIsHeldOrdersOpen] = React.useState(false)
@@ -345,6 +346,26 @@ export function POSTerminalView() {
   const [searchQuery, setSearchQuery] = React.useState('')
   const searchInputRef = React.useRef<HTMLInputElement>(null)
   const searchSubmitRef = React.useRef<(() => void) | null>(null)
+
+  // Dashboard-driven Offers & Fees scoped to this merchant
+  const storeOffers = React.useMemo(() => {
+    if (!activeMerchantId) return []
+    return (offers || []).filter((o) => o.merchantId === activeMerchantId && o.isActive)
+  }, [offers, activeMerchantId])
+
+  const storeFees = React.useMemo(() => {
+    if (!activeMerchantId) return []
+    return (fees || []).filter(
+      (f) => f.status === 'Active' && (!f.merchantId || f.merchantId === activeMerchantId)
+    )
+  }, [fees, activeMerchantId])
+
+  // Single Source of Truth for ALL POS Calculations:
+  // Per-item Dashboard Offers applied BEFORE tax -> Dashboard Fees & Taxes applied AT THE END
+  const pricing = React.useMemo(
+    () => calculatePosTotals(cartItems, storeOffers, storeFees, activeMerchant),
+    [cartItems, storeOffers, storeFees, activeMerchant]
+  )
 
   const refreshHeldOrders = React.useCallback(async () => {
     if (!activeMerchantId) return
@@ -629,7 +650,6 @@ export function POSTerminalView() {
   // Clear cart
   const handleClearCart = () => {
     setCartItems([])
-    setDiscountPercent(0)
   }
 
   // Helper: create held order online OR queue offline cleanly
@@ -725,10 +745,7 @@ export function POSTerminalView() {
   // Hold current order (Supabase online / IndexedDB queue offline)
   const handleHoldOrder = async (customLabel?: string) => {
     if (!activeMerchantId || cartItems.length === 0) return
-    const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-    const discountAmount = subtotal * (discountPercent / 100)
-    const taxable = Math.max(0, subtotal - discountAmount)
-    const total = taxable * 1.14
+    const total = pricing.grandTotal
 
     const orderNum = heldOrders.length + 1
     const label =
@@ -742,14 +759,13 @@ export function POSTerminalView() {
         label,
         cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
         items: cartItems,
-        discountPercent,
+        discountPercent: 0,
         total,
       })
       const next = [saved, ...heldOrders]
       setHeldOrders(next)
       saveOfflineHeldOrders(activeMerchantId, next).catch(() => {})
       setCartItems([])
-      setDiscountPercent(0)
       playBeep('scan')
       toast.success(
         isAr ? `تم تعليق الفاتورة "${label}" بنجاح` : `Order "${label}" placed on hold`
@@ -768,32 +784,28 @@ export function POSTerminalView() {
 
       // If cashier currently has items in cart, automatically park them so zero work is lost
       if (cartItems.length > 0) {
-        const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-        const discountAmount = subtotal * (discountPercent / 100)
-        const total = Math.max(0, subtotal - discountAmount) * 1.14
         const autoParked = await createHeldOrderSafe({
           merchantId: activeMerchantId,
           branchId: activeBranch?.id || null,
           label: isAr ? `طلب معلق تلقائياً` : `Auto-Held Order`,
           cashierName: activeCashier?.name || (isAr ? 'الكاشير' : 'Cashier'),
           items: cartItems,
-          discountPercent,
-          total,
+          discountPercent: 0,
+          total: pricing.grandTotal,
         })
         nextHeld = [autoParked, ...nextHeld]
       }
 
-      // Re-hydrate latest product stocks for resumed items
+      // Re-hydrate latest product stocks & prices for resumed items
       const hydratedItems = order.items.map((item) => {
         if (item.product.id.startsWith('svc-')) return item
         const fresh = storeProducts.find((p) => p.id === item.product.id)
-        return fresh ? { ...item, product: fresh } : item
+        return fresh ? { ...item, product: fresh, unitPrice: fresh.price, total: fresh.price * item.quantity } : item
       })
 
       setHeldOrders(nextHeld)
       saveOfflineHeldOrders(activeMerchantId, nextHeld).catch(() => {})
       setCartItems(hydratedItems)
-      setDiscountPercent(order.discountPercent || 0)
       playBeep('scan')
       toast.success(
         isAr
@@ -856,27 +868,57 @@ export function POSTerminalView() {
       }
     }
 
-    const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-    const discountTotal = subtotal * (discountPercent / 100)
-    const taxable = Math.max(0, subtotal - discountTotal)
-    const taxTotal = taxable * 0.14
-    const grandTotal = taxable + taxTotal
+    const {
+      grossSubtotal: subtotal,
+      discountTotal,
+      taxTotal,
+      feesTotal,
+      grandTotal,
+      feeBreakdowns,
+      items: pricedItems,
+    } = pricing
 
-    const invItems = cartItems.map((i) => {
+    const itemDiscounts: Record<string, ItemDiscountMeta> = {}
+
+    const invItems = pricedItems.map((priced, idx) => {
+      const i = priced.item
       const displayName = i.note?.trim()
         ? `${i.product.name} (${i.note.trim()})`
         : i.product.name
+
+      if (priced.activeOffer && priced.lineDiscountTotal > 0) {
+        const meta: ItemDiscountMeta = {
+          originalUnitPrice: priced.originalUnitPrice,
+          discountedUnitPrice: priced.discountedUnitPrice,
+          discountPerUnit: priced.discountPerUnit,
+          lineDiscountTotal: priced.lineDiscountTotal,
+          offerId: priced.activeOffer.id,
+          offerTitle: priced.activeOffer.title,
+          discountType: priced.activeOffer.discountType,
+          discountValue: priced.activeOffer.discountValue,
+        }
+        itemDiscounts[String(idx)] = meta
+        if (!i.product.id.startsWith('svc-')) {
+          itemDiscounts[i.product.id] = meta
+        }
+      }
+
       return {
         productId: i.product.id.startsWith('svc-') ? null : i.product.id,
         productName: displayName,
         name: displayName,
         barcode: i.product.barcode || '',
         quantity: i.quantity,
-        unitPrice: i.unitPrice,
-        total: i.total,
-        totalPrice: i.total,
+        unitPrice: priced.discountedUnitPrice,
+        total: priced.netLineTotal,
+        totalPrice: priced.netLineTotal,
       }
     })
+
+    const hasMeta = feeBreakdowns.length > 0 || Object.keys(itemDiscounts).length > 0
+    const appliedFeesPayload = hasMeta
+      ? { fees: feeBreakdowns, itemDiscounts }
+      : undefined
 
     const trimmedRef = referenceNumber?.trim()
     const formattedNotes = trimmedRef
@@ -898,7 +940,9 @@ export function POSTerminalView() {
         subtotal,
         discountTotal,
         taxTotal,
+        feesTotal,
         grandTotal,
+        appliedFees: appliedFeesPayload,
         status: 'PAID',
         paymentMethod,
         notes: formattedNotes,
@@ -1008,12 +1052,15 @@ export function POSTerminalView() {
   // If cashier session is locked, show PIN Unlock Screen (strictly standalone, no Portal exit)
   if (!activeCashier) {
     return (
-      <PosPinScreen
-        merchant={activeMerchant}
-        cashiers={merchantStaff}
-        branches={storeBranches}
-        defaultCashierId={merchantStaff[0]?.id}
-        onUnlock={async (cashier, enteredPin) => {
+      <div className='min-h-[100dvh] flex flex-col'>
+        <DemoModeBanner compact />
+        <div className='flex-1 flex flex-col'>
+          <PosPinScreen
+            merchant={activeMerchant}
+            cashiers={merchantStaff}
+            branches={storeBranches}
+            defaultCashierId={merchantStaff[0]?.id}
+            onUnlock={async (cashier, enteredPin) => {
           let verifiedUser: User = cashier
 
           if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
@@ -1070,20 +1117,23 @@ export function POSTerminalView() {
               : `Welcome ${verifiedUser.name}! POS Terminal unlocked`
           )
         }}
-      />
+          />
+        </div>
+      </div>
     )
   }
 
   // Active POS Terminal Workspace
   const mobileCartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0)
-  const mobileSubtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-  const mobileGrandTotal = Math.max(0, mobileSubtotal - mobileSubtotal * (discountPercent / 100)) * 1.14
+  const mobileGrandTotal = pricing.grandTotal
 
   return (
-    <div
-      dir={dir}
-      className='min-h-[100dvh] lg:h-screen w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 select-none font-sans flex flex-col p-2.5 sm:p-4 pb-24 lg:pb-4 gap-3 sm:gap-3.5 overflow-x-hidden lg:overflow-hidden transition-colors'
-    >
+    <div className='min-h-[100dvh] lg:h-screen w-full flex flex-col overflow-x-hidden lg:overflow-hidden'>
+      <DemoModeBanner compact />
+      <div
+        dir={dir}
+        className='flex-1 min-h-0 w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 select-none font-sans flex flex-col p-2.5 sm:p-4 pb-24 lg:pb-4 gap-3 sm:gap-3.5 overflow-x-hidden lg:overflow-hidden transition-colors'
+      >
       {/* ── POS Top Header ── */}
       <div className='shrink-0'>
         <PosHeader
@@ -1121,6 +1171,7 @@ export function POSTerminalView() {
         <PosCatalog
           products={storeProducts}
           categories={storeCategories}
+          offers={storeOffers}
           serviceCategories={storeServiceCategories}
           services={storeSellableServices}
           cartItems={cartItems}
@@ -1146,8 +1197,7 @@ export function POSTerminalView() {
         <div className='hidden lg:flex h-full min-h-0'>
           <PosCart
             cartItems={cartItems}
-            discountPercent={discountPercent}
-            onDiscountChange={setDiscountPercent}
+            pricing={pricing}
             onUpdateQuantity={handleUpdateQuantity}
             onUpdateItemNote={handleUpdateItemNote}
             onRemoveItem={handleRemoveItem}
@@ -1214,8 +1264,7 @@ export function POSTerminalView() {
           <div className='flex-1 min-h-0 px-2 pb-2'>
             <PosCart
               cartItems={cartItems}
-              discountPercent={discountPercent}
-              onDiscountChange={setDiscountPercent}
+              pricing={pricing}
               onUpdateQuantity={handleUpdateQuantity}
               onUpdateItemNote={handleUpdateItemNote}
               onRemoveItem={handleRemoveItem}
@@ -1241,12 +1290,11 @@ export function POSTerminalView() {
         branch={activeBranch}
         cashier={activeCashier}
         cartItems={cartItems}
-        discountPercent={discountPercent}
+        pricing={pricing}
         template={invoiceTemplate}
         onCompleteSale={handleCompleteSale}
         onNewOrder={() => {
           setCartItems([])
-          setDiscountPercent(0)
           try {
             const bc = new BroadcastChannel('pos_receipt_sync')
             bc.postMessage({
@@ -1294,6 +1342,7 @@ export function POSTerminalView() {
         isOpen={isOfflineQueueOpen}
         onClose={() => setIsOfflineQueueOpen(false)}
       />
+      </div>
     </div>
   )
 }

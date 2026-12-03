@@ -145,16 +145,6 @@ router.get('/bootstrap/:merchantId', async (req: Request, res: Response) => {
       }
     })
 
-    const formattedProducts = products.map((p) => {
-      let feeIds: string[] = []
-      if (p.feeIds) {
-        try {
-          feeIds = JSON.parse(p.feeIds)
-        } catch {}
-      }
-      return { ...p, feeIds }
-    })
-
     const formattedOffers = offers.map((o) => {
       let productIds: string[] = []
       if (o.productIds) {
@@ -163,6 +153,47 @@ router.get('/bootstrap/:merchantId', async (req: Request, res: Response) => {
         } catch {}
       }
       return { ...o, productIds }
+    })
+
+    const formattedProducts = products.map((p) => {
+      let feeIds: string[] = []
+      if (p.feeIds) {
+        try {
+          feeIds = JSON.parse(p.feeIds)
+        } catch {}
+      }
+
+      // Resolve best active Dashboard offer for this product (lowest discounted price wins)
+      let activeOffer: any = null
+      const basePrice = Number(p.price) || 0
+      if (basePrice > 0) {
+        for (const o of formattedOffers) {
+          if (!o.isActive || !o.productIds.includes(p.id)) continue
+          const val = Number(o.discountValue) || 0
+          if (val <= 0) continue
+          const rawDiscounted =
+            o.discountType === 'PERCENTAGE' ? basePrice * (1 - val / 100) : basePrice - val
+          const discountedPrice = Math.max(0, Math.round((rawDiscounted + Number.EPSILON) * 100) / 100)
+          const discountPercent = Math.min(
+            100,
+            Math.round(((basePrice - discountedPrice) / basePrice) * 100)
+          )
+          if (!activeOffer || discountedPrice < activeOffer.discountedPrice) {
+            activeOffer = {
+              id: o.id,
+              title: o.title,
+              description: o.description,
+              discountType: o.discountType,
+              discountValue: val,
+              originalPrice: basePrice,
+              discountedPrice,
+              discountPercent,
+            }
+          }
+        }
+      }
+
+      return { ...p, feeIds, activeOffer }
     })
 
     const formattedHeldOrders = heldOrders.map((row) => {

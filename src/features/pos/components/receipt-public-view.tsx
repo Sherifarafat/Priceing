@@ -1,8 +1,10 @@
 import * as React from 'react'
-import { Printer, CheckCircle2, Clock, Copy, Check, MessageCircle } from 'lucide-react'
+import { Download, Loader2, CheckCircle2, Clock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CustomizedInvoiceView } from '@/features/invoices/components/customized-invoice-view'
 import { useSaaSStore } from '@/lib/saas-store'
+import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
+import { getLocalDemoState, isLocalDemoActive } from '@/lib/local-demo-sandbox'
 import type { Branch, Invoice, InvoiceTemplate, Merchant } from '@/types/saas'
 import { toast } from 'sonner'
 
@@ -38,7 +40,7 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
   const [remoteMerchant, setRemoteMerchant] = React.useState<Merchant | null>(null)
   const [remoteBranch, setRemoteBranch] = React.useState<Branch | null>(null)
   const [remoteTemplate, setRemoteTemplate] = React.useState<InvoiceTemplate | null>(null)
-  const [copied, setCopied] = React.useState(false)
+  const [isDownloading, setIsDownloading] = React.useState(false)
 
   // Signature Green Scan Brand Intro Curtain ('enter' -> 'exit' -> 'done')
   const [introPhase, setIntroPhase] = React.useState<'enter' | 'exit' | 'done'>('enter')
@@ -69,9 +71,31 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
     }
   }, [playIntroAnimation])
 
-  // Fetch public latest invoice from backend (essential when opened on another device/phone with empty localStorage)
+  // Fetch public latest invoice from backend (or local 24h demo sandbox when active)
   const fetchPublicInvoice = React.useCallback(async () => {
     try {
+      if (isLocalDemoActive()) {
+        const demo = getLocalDemoState()
+        if (demo) {
+          setRemoteMerchant(demo.merchant)
+          const matchedDemoBranch =
+            demo.branches.find((b) => b.id === targetBranchId || b.qrToken === invoiceId) ||
+            demo.branches[0] ||
+            null
+          setRemoteBranch(matchedDemoBranch)
+          setRemoteTemplate(demo.invoiceTemplate)
+          const matchedInv = isLiveMode
+            ? demo.invoices[0] || null
+            : demo.invoices.find((i) => i.id === invoiceId || i.invoiceNumber === invoiceId) ||
+              demo.invoices[0] ||
+              null
+          if (matchedInv && !clearedManuallyRef.current) {
+            setLiveInvoice((prev) => (prev?.id === matchedInv.id ? prev : matchedInv))
+          }
+          return
+        }
+      }
+
       const qs = new URLSearchParams()
       if (invoiceId && !isLiveMode) qs.set('id', invoiceId)
       if (targetMerchantId) qs.set('merchantId', targetMerchantId)
@@ -181,34 +205,38 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
     }
   }, [merchantId, remoteTemplate, fetchInvoiceTemplate])
 
-  const handlePrint = () => {
-    window.print()
-  }
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href)
-    setCopied(true)
-    toast.success('تم نسخ الرابط المباشر للفواتير بنجاح!')
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  const handleShareWhatsApp = () => {
-    if (!activeInvoice) return
-    const storeName = merchant?.name || 'Green Scan'
-    const receiptUrl = activeInvoice.id
-      ? `${window.location.origin}/receipt/${activeInvoice.id}${merchant?.id ? `?merchantId=${merchant.id}` : ''}`
-      : window.location.href
-    const message = [
-      `مرحباً بك في ${storeName} 🌿`,
-      `شكراً لتسوقك معنا!`,
-      ``,
-      `🧾 رقم الفاتورة: ${activeInvoice.invoiceNumber}`,
-      `💰 الإجمالي: E£ ${Number(activeInvoice.grandTotal || 0).toFixed(2)}`,
-      ``,
-      `📄 رابط فاتورتك الإلكترونية:`,
-      receiptUrl,
-    ].join('\n')
-    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer')
+  const handleDownloadPdf = async () => {
+    if (!activeInvoice || isDownloading) return
+    setIsDownloading(true)
+    try {
+      const pdfBase64 = await generateInvoicePdfBase64({
+        invoice: activeInvoice,
+        merchant,
+        branch,
+        template: activeTemplate,
+        cashierName: 'الكاشير',
+        lang: 'ar',
+      })
+      const binary = atob(pdfBase64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i)
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${activeInvoice.invoiceNumber || 'receipt'}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+      toast.success('تم تحميل الفاتورة بنجاح')
+    } catch {
+      toast.error('تعذر تحميل الفاتورة، يرجى المحاولة مرة أخرى')
+    } finally {
+      setIsDownloading(false)
+    }
   }
 
   return (
@@ -314,73 +342,6 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
         }
       `}</style>
 
-      {/* ── Top Bar ── */}
-      <header className='w-full max-w-2xl bg-white border border-[#e8ece8] rounded-[18px] p-4 flex items-center justify-between shadow-xs mb-6 print:hidden'>
-        <div className='flex items-center gap-3'>
-          {merchant?.logo ? (
-            <img
-              src={merchant.logo}
-              alt={merchant.name}
-              className='size-10 rounded-xl object-cover border border-[#e8ece8]'
-            />
-          ) : (
-            <div className='size-10 rounded-xl bg-[#00d632] text-[#061006] flex items-center justify-center font-black text-xl'>
-              {merchant?.name ? merchant.name.charAt(0).toUpperCase() : 'G'}
-            </div>
-          )}
-          <div>
-            <div className='flex items-center gap-2'>
-              <h1 className='font-black text-sm text-[#101410] leading-tight'>
-                {merchant?.name || 'GREEN STORE'}
-              </h1>
-              {branch && (
-                <span className='text-[10px] text-[#368449] bg-[#e8f9ec] px-2 py-0.5 rounded-md font-bold'>
-                  {branch.name}
-                </span>
-              )}
-            </div>
-            <p className='text-[11px] text-[#7a827b] mt-0.5'>
-              شاشة العرض المباشر للفواتير • يتم التحديث تلقائياً
-            </p>
-          </div>
-        </div>
-
-        <div className='flex items-center gap-2'>
-          <Button
-            size='sm'
-            variant='outline'
-            onClick={handleCopyLink}
-            className='rounded-xl border-[#e8ece8] text-xs font-bold gap-1.5 hover:bg-[#f0f8f1] cursor-pointer'
-          >
-            {copied ? <Check className='size-3.5 text-[#16782a]' /> : <Copy className='size-3.5' />}
-            <span className='hidden sm:inline'>{copied ? 'تم النسخ' : 'نسخ الرابط'}</span>
-          </Button>
-
-          {activeInvoice && (
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={handleShareWhatsApp}
-              className='rounded-xl border-[#e8ece8] text-xs font-bold gap-1.5 hover:bg-[#e8f9ec] hover:text-[#16782a] cursor-pointer'
-            >
-              <MessageCircle className='size-3.5 text-[#25D366]' />
-              <span className='hidden sm:inline'>واتساب</span>
-            </Button>
-          )}
-
-          {activeInvoice && (
-            <Button
-              size='sm'
-              onClick={handlePrint}
-              className='rounded-xl bg-[#00d632] hover:brightness-95 text-[#061006] text-xs font-black gap-1.5 shadow-xs cursor-pointer'
-            >
-              <Printer className='size-3.5' />
-              <span>طباعة</span>
-            </Button>
-          )}
-        </div>
-      </header>
-
       {/* ── Main Stage ── */}
       <main className='w-full flex-1 flex flex-col items-center justify-center my-auto'>
         {activeInvoice ? (
@@ -402,6 +363,21 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
                 cashierName='الكاشير'
               />
             </div>
+
+            {/* Single Download Button */}
+            <Button
+              size='default'
+              disabled={isDownloading}
+              onClick={handleDownloadPdf}
+              className='rounded-full bg-[#00d632] hover:brightness-95 text-[#061006] px-6 h-10 text-xs font-black gap-2 shadow-sm cursor-pointer print:hidden'
+            >
+              {isDownloading ? (
+                <Loader2 className='size-4 animate-spin' />
+              ) : (
+                <Download className='size-4' />
+              )}
+              <span>{isDownloading ? 'جاري التحميل...' : 'تحميل الفاتورة'}</span>
+            </Button>
           </div>
         ) : (
           /* Waiting for Next Order Screen (for live display mode) */

@@ -38,6 +38,7 @@ import { lookupOfflineClientByPhone } from '@/lib/pos-offline-db'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
 import type { Merchant, Branch, User, Invoice, InvoiceTemplate } from '@/types/saas'
 import type { POSCartItem, PaymentMethod, SinglePaymentMethod, SplitPaymentEntry } from '../types'
+import type { PosTotalsResult } from '../lib/pos-pricing'
 import { toast } from 'sonner'
 
 interface PosCheckoutModalProps {
@@ -47,8 +48,7 @@ interface PosCheckoutModalProps {
   branch: Branch | null
   cashier: User
   cartItems: POSCartItem[]
-  discountPercent?: number
-  vatRate?: number
+  pricing: PosTotalsResult
   template?: InvoiceTemplate | null
   onCompleteSale: (
     paymentMethod: PaymentMethod,
@@ -129,8 +129,7 @@ export function PosCheckoutModal({
   branch,
   cashier,
   cartItems,
-  discountPercent = 0,
-  vatRate = 0.14,
+  pricing,
   template,
   onCompleteSale,
   onNewOrder,
@@ -180,12 +179,8 @@ export function PosCheckoutModal({
     }
   }, [isOpen, merchant.id])
 
-  // Calculations (matches PosCart discount + VAT)
-  const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-  const discountAmount = subtotal * (discountPercent / 100)
-  const taxableAmount = Math.max(0, subtotal - discountAmount)
-  const taxAmount = taxableAmount * vatRate
-  const grandTotal = taxableAmount + taxAmount
+  // Dashboard-driven totals (Per-item Offers BEFORE tax, Dashboard Fees/Taxes AT THE END)
+  const grandTotal = pricing.grandTotal
 
   const buildDefaultSplits = React.useCallback((total: number): SplitPaymentEntry[] => {
     const firstHalf = Math.round((total / 2) * 100) / 100
@@ -706,6 +701,28 @@ export function PosCheckoutModal({
                             </span>
                           </div>
                         </div>
+
+                        {(pricing.discountTotal > 0 || pricing.feeBreakdowns.length > 0) && (
+                          <div className='flex flex-wrap items-center justify-center gap-1.5 max-w-sm'>
+                            {pricing.discountTotal > 0 && (
+                              <span
+                                dir='ltr'
+                                className='px-2.5 py-1 rounded-full bg-black/15 border border-black/15 text-[11px] font-mono font-bold text-black'
+                              >
+                                {isAr ? 'خصم' : 'Disc'} -{pricing.discountTotal.toFixed(2)}
+                              </span>
+                            )}
+                            {pricing.feeBreakdowns.map((fee) => (
+                              <span
+                                key={fee.id}
+                                dir='ltr'
+                                className='px-2.5 py-1 rounded-full bg-black/10 border border-black/15 text-[11px] font-mono font-bold text-black/90'
+                              >
+                                {fee.name} ({fee.type === 'PERCENTAGE' ? `${fee.value}%` : `E£${fee.value}`}): +{fee.amount.toFixed(2)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

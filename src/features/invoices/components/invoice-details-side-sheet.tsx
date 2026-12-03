@@ -30,6 +30,7 @@ import {
 import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 import { getQRCodeSvg } from '@/lib/qr-generator'
+import { parseInvoiceMeta } from '@/features/pos/lib/pos-pricing'
 import type { Invoice, InvoiceTemplate } from '@/types/saas'
 import { toast } from 'sonner'
 
@@ -501,12 +502,25 @@ export function InvoiceDetailsSideSheet({
                   </tr>
                 </thead>
                 <tbody className='divide-y divide-border/60 bg-card'>
-                  {(invoice.items || []).map((it) => {
+                  {(invoice.items || []).map((it, idx) => {
                     const retQty = Number((it as any).returnedQty || 0)
+                    const invoiceMeta = parseInvoiceMeta(invoice.appliedFees)
+                    const itemDisc =
+                      invoiceMeta.itemDiscounts[String(idx)] ||
+                      (it.productId ? invoiceMeta.itemDiscounts[it.productId] : undefined)
                     return (
                       <tr key={it.id} className='hover:bg-muted/20 transition-colors'>
                         <td className='p-2.5'>
                           <p className='font-bold text-foreground leading-snug'>{it.productName}</p>
+                          {itemDisc && itemDisc.lineDiscountTotal > 0 && (
+                            <p className='text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5'>
+                              {t('خصم', 'Offer')}: {itemDisc.offerTitle} (
+                              {itemDisc.discountType === 'PERCENTAGE'
+                                ? `-${itemDisc.discountValue}%`
+                                : `-${itemDisc.discountValue} EGP`}
+                              )
+                            </p>
+                          )}
                           {it.barcode && (
                             <p className='text-[10px] text-muted-foreground font-mono mt-0.5'>
                               {it.barcode}
@@ -522,10 +536,20 @@ export function InvoiceDetailsSideSheet({
                           )}
                         </td>
                         <td className='p-2.5 text-end font-mono text-muted-foreground' dir='ltr'>
-                          {it.unitPrice.toFixed(2)}
+                          {itemDisc && itemDisc.originalUnitPrice > it.unitPrice && (
+                            <span className='block text-[10px] line-through opacity-65'>
+                              {itemDisc.originalUnitPrice.toFixed(2)}
+                            </span>
+                          )}
+                          <span>{it.unitPrice.toFixed(2)}</span>
                         </td>
                         <td className='p-2.5 text-end font-mono font-bold text-foreground' dir='ltr'>
-                          {it.totalPrice.toFixed(2)}
+                          <span>{it.totalPrice.toFixed(2)}</span>
+                          {itemDisc && itemDisc.lineDiscountTotal > 0 && (
+                            <span className='block text-[10px] font-semibold text-emerald-600 dark:text-emerald-400'>
+                              -{itemDisc.lineDiscountTotal.toFixed(2)}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     )
@@ -536,6 +560,9 @@ export function InvoiceDetailsSideSheet({
           </div>
 
           {/* ── 5. Financial Summary Breakdown ── */}
+          {(() => {
+            const invoiceMeta = parseInvoiceMeta(invoice.appliedFees)
+            return (
           <div className='rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2.5'>
             <h4 className='text-xs font-black text-foreground'>
               {t('الملخص المالي والحسابات', 'Financial Breakdown')}
@@ -543,7 +570,11 @@ export function InvoiceDetailsSideSheet({
 
             <div className='space-y-1.5 text-xs'>
               <div className='flex justify-between text-muted-foreground'>
-                <span>{t('المجموع الفرعي (Subtotal):', 'Subtotal:')}</span>
+                <span>
+                  {invoice.discountTotal > 0
+                    ? t('المجموع قبل الخصم:', 'Subtotal (before discount):')
+                    : t('المجموع الفرعي (Subtotal):', 'Subtotal:')}
+                </span>
                 <span className='font-mono font-semibold' dir='ltr'>
                   {invoice.subtotal.toFixed(2)} EGP
                 </span>
@@ -558,22 +589,37 @@ export function InvoiceDetailsSideSheet({
                 </div>
               )}
 
-              {invoice.taxTotal > 0 && (
-                <div className='flex justify-between text-muted-foreground'>
-                  <span>{t('ضريبة القيمة المضافة (VAT):', 'Tax (VAT):')}</span>
-                  <span className='font-mono font-semibold' dir='ltr'>
-                    +{invoice.taxTotal.toFixed(2)} EGP
-                  </span>
-                </div>
-              )}
+              {invoiceMeta.fees.length > 0 ? (
+                invoiceMeta.fees.map((fee) => (
+                  <div key={fee.id} className='flex justify-between text-muted-foreground'>
+                    <span>
+                      {fee.name} ({fee.type === 'PERCENTAGE' ? `${fee.value}%` : `${fee.value} EGP`}):
+                    </span>
+                    <span className='font-mono font-semibold' dir='ltr'>
+                      +{fee.amount.toFixed(2)} EGP
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <>
+                  {invoice.taxTotal > 0 && (
+                    <div className='flex justify-between text-muted-foreground'>
+                      <span>{t('ضريبة القيمة المضافة (VAT):', 'Tax (VAT):')}</span>
+                      <span className='font-mono font-semibold' dir='ltr'>
+                        +{invoice.taxTotal.toFixed(2)} EGP
+                      </span>
+                    </div>
+                  )}
 
-              {invoice.feesTotal > 0 && (
-                <div className='flex justify-between text-muted-foreground'>
-                  <span>{t('الرسوم الإضافية (Fees):', 'Fees:')}</span>
-                  <span className='font-mono font-semibold' dir='ltr'>
-                    +{invoice.feesTotal.toFixed(2)} EGP
-                  </span>
-                </div>
+                  {invoice.feesTotal > 0 && (
+                    <div className='flex justify-between text-muted-foreground'>
+                      <span>{t('الرسوم الإضافية (Fees):', 'Fees:')}</span>
+                      <span className='font-mono font-semibold' dir='ltr'>
+                        +{invoice.feesTotal.toFixed(2)} EGP
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
 
               <div className='border-t border-border pt-2 flex justify-between items-baseline'>
@@ -595,6 +641,8 @@ export function InvoiceDetailsSideSheet({
               )}
             </div>
           </div>
+            )
+          })()}
         </div>
 
         {/* Bottom Footer Actions */}

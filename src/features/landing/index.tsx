@@ -4,30 +4,35 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
+  CreditCard,
   Gift,
   Globe,
-  Pause,
-  Play,
-  QrCode,
+  KeyRound,
+  Leaf,
+  MessageCircle,
+  Monitor,
   RefreshCw,
   ScanLine,
-  ShoppingCart,
-  Smartphone,
-  Smile,
-  Sparkles,
-  Tag,
+  Wifi,
+  WifiOff,
 } from 'lucide-react'
-import { useAuthStore } from '@/stores/auth-store'
 import { useDirection } from '@/context/direction-provider'
 import { setCookie } from '@/lib/cookies'
+import { PaperlessReceiptSection } from './components/paperless-receipt-section'
+import { ShoppingJourneyFilm } from './components/shopping-journey-film'
+import { TabletPosShowcase } from './components/tablet-pos-showcase'
+import { MerchantFeaturesShowcase } from './components/merchant-features-showcase'
+import { OffersCampaignsShowcase } from './components/offers-campaigns-showcase'
+import { InteractivePricingSection } from './components/interactive-pricing-section'
 
 type Lang = 'en' | 'ar'
-type BillingCycle = 'monthly' | 'yearly'
 
 interface StoryScene {
   id: string
   image: string
   isSolution?: boolean
+  icon: React.ComponentType<{ className?: string }>
+  rotateIcon?: boolean
   badgeEn: string
   badgeAr: string
   chipEn: string
@@ -43,90 +48,100 @@ interface StoryScene {
 
 const HERO_STORY_SCENES: StoryScene[] = [
   {
-    id: 'missing-price',
-    image: '/images/landing/scene-missing-price.jpg',
-    badgeEn: 'The daily struggle',
-    badgeAr: 'المعاناة اليومية',
-    chipEn: 'Missing price',
-    chipAr: 'السعر مش باين',
-    calloutEn: 'Torn or missing shelf sticker',
-    calloutAr: 'ستيكر مقطوع أو مش باين',
-    titleEn: '“Wait… how much is this?”',
-    titleAr: '«يا ترى المنتج ده بكام؟»',
+    id: 'nfc-receipt',
+    image: '/images/landing/scene-nfc-receipt.jpg',
+    isSolution: true,
+    icon: Wifi,
+    rotateIcon: true,
+    badgeEn: '1-Tap NFC Receipt',
+    badgeAr: 'ريسيت NFC بدون ورق',
+    chipEn: 'NFC Tap Receipt',
+    chipAr: 'ريسيت NFC بلمسة',
+    calloutEn: 'Zero paper · Instant tap-to-phone',
+    calloutAr: 'صفر ورق · بلمسة واحدة على الموبايل',
+    titleEn: 'Tap once. Receipt delivered.',
+    titleAr: 'لمسة واحدة. الفاتورة على موبايل العميل.',
     descEn:
-      'Shoppers pick up an item and face faded, peeling, or missing price stickers on the shelf.',
+      'No thermal printer, no paper rolls. Shoppers tap their phone on the NFC stand and open a branded receipt with 1-click PDF download.',
     descAr:
-      'العميل يمسك المنتج ويحتار قدام ستيكر مقطوع أو باهت أو واقع من على الرف.',
+      'بدون طابعة ورق أو رولات حرارية — العميل يلمس موبايله على استاند الـ NFC فتفتح فاتورته فوراً جاهزة للتحميل PDF.',
+    priceTag: 'NFC',
   },
   {
-    id: 'sticker-hassle',
-    image: '/images/landing/scene-sticker-hassle.jpg',
-    badgeEn: 'Store team hassle',
-    badgeAr: 'تعب تغيير الأسعار',
-    chipEn: 'Re-stickering',
-    chipAr: 'تغيير الاستيكرز',
-    calloutEn: 'Hours lost on every price change',
-    calloutAr: 'ساعات ضايعة مع كل تغيير سعر',
-    titleEn: 'Endless printing & re-labeling.',
-    titleAr: 'طباعة ولزق مبتخلصش.',
+    id: 'whatsapp-receipt',
+    image: '/images/landing/scene-whatsapp-receipt.jpg',
+    isSolution: true,
+    icon: MessageCircle,
+    badgeEn: 'Auto WhatsApp PDF',
+    badgeAr: 'فاتورة واتساب PDF',
+    chipEn: 'WhatsApp Receipt',
+    chipAr: 'فواتير واتساب PDF',
+    calloutEn: 'Auto-sent PDF from your store number',
+    calloutAr: 'إرسال PDF تلقائي من رقم متجرك',
+    titleEn: 'Digital receipts straight to WhatsApp.',
+    titleAr: 'فاتورتك PDF توصل واتساب تلقائياً.',
     descEn:
-      'Every price update means peeling old labels and re-sticking hundreds of items by hand.',
+      'Every checkout sends a clean custom-branded PDF receipt straight to the customer’s WhatsApp — and saves them automatically to your CRM.',
     descAr:
-      'مع كل تعديل سعر، فريق المتجر بيضيع ساعات في شيل ولزق مئات الاستيكرات الورقية.',
+      'بمجرد تأكيد الدفع بتوصل الفاتورة PDF بهوية متجرك على واتساب العميل فوراً، ويتسجل العميل تلقائياً في الـ CRM.',
+    priceTag: 'PDF',
   },
   {
-    id: 'green-scan-supermarket',
+    id: 'smart-pos',
+    image: '/images/landing/scene-pos-terminal.jpg?v=2',
+    isSolution: true,
+    icon: Monitor,
+    badgeEn: 'Single-Tablet POS',
+    badgeAr: 'POS على تابلت واحد كبير',
+    chipEn: 'Tablet POS',
+    chipAr: 'POS على تابلت واحد',
+    calloutEn: 'One sleek tablet · Cash · Card · InstaPay',
+    calloutAr: 'تابلت واحد كبير · كاش · كارد · إنستاباي',
+    titleEn: 'Just one sleek tablet. Zero register clutter.',
+    titleAr: 'تابلت واحد كبير بس. بدون أجهزة ضخمة ولا ورق.',
+    descEn:
+      'No bulky dual-screen machines or paper printers — run your full POS with Split payments, Cashier PINs, Held Orders & live Dashboard offers on a single tablet.',
+    descAr:
+      'مش محتاج جهاز كاشير ضخم بشاشتين ولا طابعة ورق — كل نقطة البيع بالدفع المقسّم وPIN الكاشير وعروض الداشبورد شغالة على تابلت واحد شيك.',
+    priceTag: 'POS',
+  },
+  {
+    id: 'offline-pos',
+    image: '/images/landing/scene-offline-pos.jpg',
+    isSolution: true,
+    icon: WifiOff,
+    badgeEn: 'Offline-First Mode',
+    badgeAr: 'يعمل بدون إنترنت',
+    chipEn: 'Offline POS',
+    chipAr: 'البيع أوفلاين',
+    calloutEn: 'Zero downtime · Auto cloud sync',
+    calloutAr: 'بيع مستمر · مزامنة سحابية تلقائية',
+    titleEn: 'Never stop selling when Wi-Fi drops.',
+    titleAr: 'البيع ما بيوقفش حتى لو النت فصل.',
+    descEn:
+      'Keep ringing up busy rush-hour lines completely offline on tablet or mobile — every invoice syncs safely to the cloud once internet returns.',
+    descAr:
+      'كمّل البيع بسلاسة وقت الزحمة حتى بدون إنترنت على التابلت أو الموبايل، وكل الفواتير بتتزامن تلقائياً مع السحابة فور عودة الاتصال.',
+    priceTag: 'Offline',
+  },
+  {
+    id: 'price-scanner',
     image: '/images/landing/scene-green-scan.jpg',
     isSolution: true,
-    badgeEn: 'Supermarkets',
-    badgeAr: 'السوبر ماركت',
-    chipEn: 'Supermarkets',
-    chipAr: 'سوبر ماركت',
-    calloutEn: '65.00 LE · Instant 0.1s scan',
-    calloutAr: '65.00 LE · قراءة في 0.1 ثانية',
+    icon: ScanLine,
+    badgeEn: 'Customer Self-Scan',
+    badgeAr: 'سكانر الأسعار والعروض',
+    chipEn: 'Price Scanner',
+    chipAr: 'سكانر السعر الحي',
+    calloutEn: '0.1s live price & active offers',
+    calloutAr: 'السعر والعرض الحي في 0.1 ثانية',
     titleEn: 'One scan. Zero shelf stickers.',
     titleAr: 'مسحة واحدة. ولا ستيكر على الرف.',
     descEn:
-      'Clean sticker-free shelves and effortless, fun grocery shopping right from any phone.',
+      'Shoppers scan your store QR in their browser — zero app downloads — to check live prices, active discounts, and basket totals before checkout.',
     descAr:
-      'أرفف نظيفة بدون ستيكرز، وتسوق ممتع وسلس — السعر الحقيقي ظاهر فوراً على موبايل العميل.',
-    priceTag: '65.00 LE',
-  },
-  {
-    id: 'green-scan-cosmetics',
-    image: '/images/landing/scene-cosmetics.jpg',
-    isSolution: true,
-    badgeEn: 'Cosmetics & Beauty',
-    badgeAr: 'مستحضرات التجميل',
-    chipEn: 'Cosmetics',
-    chipAr: 'مستحضرات تجميل',
-    calloutEn: '490.00 LE · Spotless packaging',
-    calloutAr: '490.00 LE · عبوات بدون ستيكر',
-    titleEn: 'Keep beauty packaging spotless.',
-    titleAr: 'حافظ على شياكة عبوات التجميل.',
-    descEn:
-      'Never cover luxury serums or perfume bottles with sticky paper labels — just scan the barcode.',
-    descAr:
-      'مش محتاج تبوّظ شكل زجاجات العطور والسيروم بستيكرات ورقية — العميلة تمسح الباركود وتعرف السعر فوراً.',
-    priceTag: '490.00 LE',
-  },
-  {
-    id: 'green-scan-fashion',
-    image: '/images/landing/scene-fashion.jpg',
-    isSolution: true,
-    badgeEn: 'Fashion & Apparel',
-    badgeAr: 'متاجر الملابس',
-    chipEn: 'Fashion',
-    chipAr: 'متاجر الملابس',
-    calloutEn: '850.00 LE · Live seasonal sales',
-    calloutAr: '850.00 LE · خصومات وعروض لحظية',
-    titleEn: 'Effortless pricing for fashion.',
-    titleAr: 'تسعير عصري لمتاجر الملابس.',
-    descEn:
-      'Update sale prices across your boutique in one click without re-tagging hundreds of garments.',
-    descAr:
-      'اعملي خصومات الموسم بضغطة واحدة من غير ما تغيّري تكت مئات القطع — العميل يمسح الباركود ويعرف السعر فوراً.',
-    priceTag: '850.00 LE',
+      'العميل يمسح QR المتجر من متصفح موبايله بدون تطبيق، ويعرف السعر الحقيقي والعروض النشطة وإجمالي سلته فوراً.',
+    priceTag: '0.1s',
   },
 ]
 
@@ -138,92 +153,103 @@ const APPLE_FONT_STACK =
 const copy = {
   en: {
     nav: {
-      story: 'Why Green Scan',
+      paperless: 'Paperless NFC',
+      features: 'Features',
       stores: 'For Stores',
       how: 'How it works',
       pricing: 'Pricing',
       login: 'Log in',
-      signup: 'Sign up',
-      dashboard: 'Dashboard',
+      signup: 'Start Free Demo',
     },
     hero: {
-      pill: '30-day free trial · No credit card required',
-      title1: 'Shopping, reimagined.',
-      title2: 'Prices in a scan.',
-      sub: 'Point a phone camera at any barcode to know the live price in 0.1s. Shopping becomes lighter and more fun — and stores never print, stick, or replace torn price tags again.',
-      ctaTrial: 'Start 30-day free trial',
+      pill: '100% Paperless Retail OS · 24h Free Interactive Demo',
+      title1: 'Zero paper receipts.',
+      title2: 'One smart store OS.',
+      sub: 'Offline-first POS, 1-tap NFC & automatic WhatsApp PDF receipts with zero paper printers, live 0.1s customer price scanning, offers, CRM, and AI analytics — all built into one platform.',
+      ctaTrial: 'Start Free Demo',
       ctaLogin: 'Log in',
+      highlights: [
+        { icon: Leaf, text: 'Zero paper receipts' },
+        { icon: Wifi, text: '1-Tap NFC receipt', rotate: true },
+        { icon: MessageCircle, text: 'Auto WhatsApp PDF' },
+        { icon: WifiOff, text: 'Offline-first POS' },
+      ],
       reelLabel: 'Real-life in-store experience',
       liveFeedTitle: 'Live store story',
       liveFeedSub: 'Tap any scene below to explore',
     },
     problem: {
-      eyebrow: 'Goodbye paper stickers',
-      title: 'Never stick, peel, or reprint a price tag again.',
-      sub: 'Paper price stickers tear, fade, fall off products, and waste hours every time prices change. Green Scan replaces every shelf sticker with one clean store QR code.',
+      eyebrow: 'Zero shelf stickers · Instant price scan',
+      title: 'Ditch paper price tags. One scan reveals the live price.',
+      sub: 'No more peeling stickers, missing shelf prices, or wasted hours re-labeling groceries, cosmetics, and apparel. One store QR lets shoppers scan any barcode in 0.1s right in their browser.',
       points: [
-        'Zero torn, faded, or missing price stickers on your shelves',
-        'Change any price once — every shopper sees it live immediately',
-        'No app downloads needed — opens natively in the phone browser',
+        'Eliminate torn, faded, or missing shelf tags across every aisle',
+        'Update prices & offers once in Dashboard — live immediately everywhere',
+        'Works for supermarkets, cosmetics, and fashion with zero app downloads',
       ],
-      img1Label: 'Missing & torn shelf tags',
-      img2Label: 'Hours lost re-labeling',
+      img1Label: 'Before · Missing & torn stickers',
+      img2Label: 'After · Instant 0.1s live scan',
     },
     stores: {
       eyebrow: 'Designed for modern retail',
       title: 'Made for supermarkets, cosmetics, and fashion.',
-      sub: 'Whether you display groceries, luxury skincare, or seasonal collections, Green Scan keeps your shelves spotless and your shoppers smiling.',
+      sub: 'Whether you display groceries, luxury skincare, or seasonal collections, Green Scan keeps your shelves spotless and your checkout 100% paperless.',
       cards: [
         {
           image: '/images/landing/scene-green-scan.jpg',
           pill: 'Supermarkets & Groceries',
-          title: 'Instant prices across every aisle',
-          desc: 'Shoppers scan items on the go and track their basket total in LE before reaching checkout.',
+          title: 'Fast offline POS & instant shelf prices',
+          desc: 'Shoppers scan items on the go, cashiers check out in seconds even offline, and receipts go straight via NFC or WhatsApp.',
         },
         {
           image: '/images/landing/scene-cosmetics.jpg',
           pill: 'Cosmetics & Beauty',
-          title: 'Spotless luxury packaging',
-          desc: 'Keep perfume boxes and skincare bottles clean without sticky paper price tags ruining the look.',
+          title: 'Spotless packaging & branded digital receipts',
+          desc: 'Keep perfume boxes sticker-free and delight clients with luxury custom-branded PDF receipts and Gift Receipt mode.',
         },
         {
           image: '/images/landing/scene-fashion.jpg',
           pill: 'Fashion & Apparel',
-          title: 'Launch sales in one click',
-          desc: 'Update seasonal discounts instantly without re-tagging hundreds of garments — shoppers scan the hangtag.',
+          title: '1-click seasonal sales & effortless exchanges',
+          desc: 'Launch dashboard offers across POS and customer scan instantly — with QR-verified returns and automatic stock restocking.',
         },
       ],
     },
     how: {
-      eyebrow: 'Effortless by design',
-      title: 'Three seconds from shelf to price.',
+      eyebrow: 'POS cashier flow',
+      title: 'From PIN login to paperless receipt in seconds.',
       steps: [
         {
           num: '01',
-          title: 'Scan the store QR',
-          desc: 'One quick scan at the entrance opens your branded scanner right in the browser — zero downloads.',
+          title: 'Unlock shift with Cashier PIN',
+          desc: 'Each cashier signs in with their personal PIN on one large tablet — tracking shifts, drawers, and role permissions automatically.',
         },
         {
           num: '02',
-          title: 'Point at any barcode',
-          desc: 'Aim at any product barcode for a crisp beep and a clear green price card in LE.',
+          title: 'Scan & ring up on one tablet',
+          desc: 'Tap products or scan barcodes in 0.1s. Dashboard offers, active taxes, held orders, and live stock guard apply automatically.',
         },
         {
           num: '03',
-          title: 'Know your cart live',
-          desc: 'Add items with one tap so shoppers always know their exact basket total before checkout.',
+          title: 'Check out online or offline',
+          desc: 'Accept Cash, Card, InstaPay, or Split payments in a single tap — keeps selling even if internet drops and syncs automatically.',
+        },
+        {
+          num: '04',
+          title: 'Send NFC or WhatsApp PDF receipt',
+          desc: 'Zero thermal printers. Customers tap NFC or receive a branded PDF receipt on WhatsApp while inventory and CRM update live.',
         },
       ],
       trust: [
-        { icon: Smile, text: 'No awkward asking for prices' },
-        { icon: RefreshCw, text: 'Always synced with live catalog' },
-        { icon: QrCode, text: 'Dedicated QR per store & branch' },
+        { icon: Monitor, text: 'Runs on one large tablet — zero bulky registers' },
+        { icon: RefreshCw, text: 'Auto offline-to-cloud POS sync' },
+        { icon: Leaf, text: '100% paperless — zero thermal rolls' },
       ],
     },
     pricing: {
       eyebrow: 'Simple pricing',
       title: 'Start free for 30 days.',
-      sub: 'Try Green Scan in your store risk-free. No credit card needed — upgrade whenever you’re ready.',
+      sub: 'Try the complete Green Scan paperless platform risk-free. No credit card needed — upgrade whenever you’re ready.',
       trialPill: '30-day free trial on every plan',
       monthly: 'Monthly',
       yearly: 'Yearly',
@@ -236,16 +262,16 @@ const copy = {
         {
           id: 'starter',
           name: 'Starter',
-          desc: 'For single stores, boutiques & mini-markets.',
+          desc: 'For single stores, boutiques & mini-markets going paperless.',
           monthlyPrice: 299,
           yearlyPrice: 239,
           popular: false,
           features: [
-            '1 store branch + dedicated QR code',
-            'Up to 1,000 products with live price updates',
-            'Unlimited customer barcode scans',
-            'Your store logo on the customer scanner',
-            'Built-in customer basket calculator',
+            '1 branch + Offline-First POS terminal',
+            'Paperless NFC Tap & QR digital receipts (zero paper)',
+            'Up to 1,000 products + live customer price scanner',
+            'Dashboard offers, discounts & dynamic fees/VAT',
+            'Custom Invoice Brand Designer & Gift Receipts',
           ],
         },
         {
@@ -256,12 +282,12 @@ const copy = {
           yearlyPrice: 479,
           popular: true,
           features: [
-            'Up to 5 branches with separate QR codes',
-            'Unlimited products & instant price sync',
-            'Unlimited customer barcode scans',
-            'Custom store branding & full-screen scanner',
-            'Live scan insights & top scanned items',
-            'Priority WhatsApp & phone support',
+            'Up to 5 branches + dedicated QR & mobile POS',
+            'Auto WhatsApp PDF receipts from your store number',
+            'Unlimited products, bulk Excel hub & live stock guard',
+            'Clients CRM + Split payments (Cash, Card, InstaPay)',
+            'Cashier PINs, Manager-PIN returns & Audit Logs',
+            'Built-in AI Business Copilot & live sales reports',
           ],
         },
         {
@@ -272,119 +298,129 @@ const copy = {
           yearlyPrice: 1039,
           popular: false,
           features: [
-            'Unlimited branches & QR endpoints',
-            'Unlimited products & high-traffic scanning',
-            'Dedicated onboarding & catalog setup help',
-            'Multi-branch manager accounts',
-            'Dedicated account support & SLA',
+            'Unlimited branches, POS terminals & QR endpoints',
+            'Full NFC + WhatsApp PDF + Custom Brand Designer',
+            'Granular staff roles, permissions & exportable audits',
+            'Dedicated catalog onboarding & Excel migration help',
+            'Priority account manager & SLA support',
           ],
         },
       ],
     },
     finale: {
-      pill: '30 days free · No credit card',
-      title: 'Ready to ditch price stickers for good?',
-      sub: 'Create your store account in under a minute, add your logo and branches, and get your live QR codes right inside your dashboard.',
-      ctaSignUp: 'Start 30-day free trial',
+      pill: '100% paperless · 24h Free Demo',
+      title: 'Ready to run a 100% paperless smart store?',
+      sub: 'Launch your offline-ready POS, NFC & WhatsApp PDF receipts, customer scanner, and CRM in seconds — try the full merchant demo free for 24 hours.',
+      ctaSignUp: 'Start Free Demo',
       ctaLogin: 'Log in',
     },
     footer: {
-      tagline: 'Making shopping lighter, more fun, and sticker-free.',
+      tagline: '100% paperless POS, NFC & WhatsApp receipts, and sticker-free shopping.',
       pricing: 'Pricing',
       login: 'Log in',
-      signup: 'Sign up',
-      dashboard: 'Dashboard',
+      signup: 'Start Free Demo',
       rights: '© 2026 Green Scan. All rights reserved.',
     },
   },
   ar: {
     nav: {
-      story: 'ليه Green Scan',
+      paperless: 'بدون ورق (NFC)',
+      features: 'المميزات',
       stores: 'أنواع المتاجر',
       how: 'كيف يعمل',
       pricing: 'الأسعار',
       login: 'تسجيل الدخول',
-      signup: 'إنشاء حساب',
-      dashboard: 'لوحة التحكم',
+      signup: 'ابدأ تجربة ديمو مجانية',
     },
     hero: {
-      pill: 'تجربة مجانية 30 يوم · بدون بطاقة بنكية',
-      title1: 'التسوق بشكل جديد.',
-      title2: 'اعرف السعر في لحظة.',
-      sub: 'العميل يوجّه كاميرا موبايله على باركود أي منتج ويعرف السعر الحقيقي فوراً بمتعة وسهولة — ومتجرك مش محتاج يطبع أو يلزق أو يغيّر ستيكرات أسعار بتتلف تاني.',
-      ctaTrial: 'ابدأ تجربة 30 يوم مجاناً',
+      pill: 'منظومة متكاملة 100% بدون ورق · تجربة ديمو مجانية 24 ساعة',
+      title1: 'وداعاً للورق.',
+      title2: 'أهلاً بالمتجر الذكي.',
+      sub: 'نقطة بيع احترافية تعمل بدون إنترنت، فواتير رقمية فورية بلمسة NFC وواتساب PDF بدون طابعة ورق واحدة، سكانر أسعار حي للعملاء، عروض وCRM ومساعد AI — كل متجرك في منصة واحدة.',
+      ctaTrial: 'ابدأ تجربة ديمو مجانية',
       ctaLogin: 'تسجيل الدخول',
+      highlights: [
+        { icon: Leaf, text: 'بدون فاتورة ورق 100%' },
+        { icon: Wifi, text: 'ريسيت NFC بلمسة', rotate: true },
+        { icon: MessageCircle, text: 'واتساب PDF تلقائي' },
+        { icon: WifiOff, text: 'POS يعمل أوفلاين' },
+      ],
       reelLabel: 'تجربة واقعية داخل المتجر',
       liveFeedTitle: 'قصة التسوق الحقيقية',
       liveFeedSub: 'اضغط على أي مشهد للتنقل',
     },
     problem: {
-      eyebrow: 'وداعاً للاستيكرز الورقية',
-      title: 'مش محتاج تلزق ستيكر، ولا تغيّره، ولا يتلف تاني.',
-      sub: 'ستيكرات الأسعار بتتقطع وتقع من على المنتجات، ومع كل تغيير سعر بتضيع ساعات في الطباعة والتبديل. Green Scan بيستبدل كل الاستيكرات بكود QR واحد شيك في متجرك.',
+      eyebrow: 'وداعاً لستيكرات الأسعار على الرف',
+      title: 'لا ستيكر بيتقطع، ولا تعب تغيير أسعار — مسحة واحدة بتظهر السعر.',
+      sub: 'بدل الاستيكرات اللي بتقع وتضيع ساعات فريقك مع كل تغيير سعر في السوبر ماركت أو مستحضرات التجميل أو الملابس، عميلك يمسح الباركود بكاميرا موبايله ويعرف السعر والعرض الحي في 0.1 ثانية.',
       points: [
-        'لا مزيد من الاستيكرات المقطوعة أو الباهتة أو الواقعة من الأرفف',
-        'عدّل السعر مرة واحدة وهيظهر محدث لحظياً على موبايل كل عميل',
-        'بدون تحميل أي تطبيق — يشتغل مباشرة من متصفح الموبايل',
+        'أرفف نظيفة بدون ستيكرات مقطوعة أو باهتة أو أسعار مش واضحة',
+        'عدّل السعر أو العرض مرة واحدة في الداشبورد ويظهر لحظياً لكل عميل',
+        'مناسب للسوبر ماركت ومستحضرات التجميل والملابس بدون تحميل أي تطبيق',
       ],
-      img1Label: 'ستيكر مقطوع أو مش باين',
-      img2Label: 'ساعات ضايعة في التغيير',
+      img1Label: 'المشكلة · ستيكر تالف أو سعر مش باين',
+      img2Label: 'الحل · مسح فوري في 0.1 ثانية',
     },
     stores: {
       eyebrow: 'مصمم لكل المتاجر العصرية',
       title: 'مثالي للسوبر ماركت، مستحضرات التجميل، ومتاجر الملابس.',
-      sub: 'سواء كنت بتبيع منتجات غذائية، عطور ومستحضرات تجميل فاخرة، أو ملابس وعروض موسمية — أرففك هتفضل شيك ونظيفة دايماً.',
+      sub: 'سواء كنت بتبيع منتجات غذائية، عطور ومستحضرات تجميل فاخرة، أو ملابس وعروض موسمية — أرففك شيك وكاشيرك 100% بدون ورق.',
       cards: [
         {
           image: '/images/landing/scene-green-scan.jpg',
           pill: 'السوبر ماركت والبقالة',
-          title: 'أسعار فورية في كل ممر',
-          desc: 'العميل يمسح المنتج ويحسب إجمالي سلتة بـ LE أول بأول قبل ما يوصل للكاشير.',
+          title: 'POS سريع أوفلاين وأسعار فورية في كل ممر',
+          desc: 'العميل يمسح المنتج ويحسب سلتة، والكاشير يخلص الدفع في ثواني حتى لو النت فصل ويبعت الفاتورة NFC أو واتساب.',
         },
         {
           image: '/images/landing/scene-cosmetics.jpg',
           pill: 'متاجر مستحضرات التجميل',
-          title: 'شياكة العبوات بدون ستيكر سعر',
-          desc: 'حافظي على شكل زجاجات العطور والسيروم الفاخرة بدون أي ستيكر لاصق يبوّظ مظهرها.',
+          title: 'عبوات بدون ستيكر وفواتير رقمية فاخرة',
+          desc: 'حافظي على شياكة زجاجات العطور بدون ستيكر سعر، مع إيصال PDF بهوية البراند وميزة إيصال الهدايا بدون أسعار.',
         },
         {
           image: '/images/landing/scene-fashion.jpg',
           pill: 'متاجر الملابس والأزياء',
-          title: 'خصومات الموسم بضغطة واحدة',
-          desc: 'عدّل أسعار العروض والـ Sale فوراً من غير ما تغيّر تكت مئات القطع — العميل يمسح الباركود ويعرف السعر.',
+          title: 'عروض موسمية بضغطة واحدة ومرتجعات سهلة',
+          desc: 'فعّل خصومات الـ Sale من الداشبورد لتظهر فوراً في السكانر والـ POS، مع استبدال ومرتجع محمي بـ PIN المدير وQR الفاتورة.',
         },
       ],
     },
     how: {
-      eyebrow: 'سلاسة وبساطة تامة',
-      title: 'في 3 ثواني من الرف للسعر.',
+      eyebrow: 'فلو الكاشير خطوة بخطوة (POS)',
+      title: 'من دخول الكاشير لريسيت بدون ورق في ثواني.',
       steps: [
         {
           num: '01',
-          title: 'امسح QR المتجر',
-          desc: 'مسحة واحدة بكاميرا الموبايل بتفتح سكانر متجرك مباشرة على المتصفح — بدون تحميل تطبيقات.',
+          title: 'دخول الكاشير بالـ PIN',
+          desc: 'كل كاشير يفتح شفته برقم PIN خاص على تابلت واحد كبير — مع متابعة الورديات والصلاحيات تلقائياً.',
         },
         {
           num: '02',
-          title: 'وجّه الكاميرا للباركود',
-          desc: 'وجّه الموبايل لأي منتج وبصوت بيب لطيف تطلع بطاقة خضراء واضحة بالسعر بـ LE فوراً.',
+          title: 'إضافة المنتجات بالعروض والضرائب',
+          desc: 'امسح الباركود أو اختار المنتج بلمسة. العروض الفعّالة والضرائب وتعليق الفواتير وحماية المخزون بتشتغل أوتوماتيك.',
         },
         {
           num: '03',
-          title: 'احسب سلتك لحظة بلحظة',
-          desc: 'ضيف المنتج لسلتك بضغطة واحدة عشان تبقى عارف إجمالي مشترياتك قبل الكاشير.',
+          title: 'دفع سريع أونلاين أو أوفلاين',
+          desc: 'اقبل كاش، كارد، إنستاباي أو دفع مقسّم في ثانية — نقطة البيع شغالة حتى لو النت فصل وبتتزامن تلقائياً.',
+        },
+        {
+          num: '04',
+          title: 'ريسيت NFC أو واتساب PDF فوراً',
+          desc: 'صفر ورق حراري. العميل يلمس الـ NFC أو توصله الفاتورة PDF على واتساب مع خصم المخزون وحفظ العميل في الـ CRM.',
         },
       ],
       trust: [
-        { icon: Smile, text: 'تسوق بحرية بدون سؤال عن الأسعار' },
-        { icon: RefreshCw, text: 'مربوط لحظياً بكتالوج متجرك' },
-        { icon: QrCode, text: 'كود QR خاص لكل متجر وفرع' },
+        { icon: Monitor, text: 'شغال على تابلت واحد كبير بدون زحمة أجهزة' },
+        { icon: RefreshCw, text: 'مزامنة تلقائية بين الأوفلاين والسحابة' },
+        { icon: Leaf, text: '100% بدون ورق ولا طابعة حرارية' },
       ],
     },
     pricing: {
       eyebrow: 'باقات اشتراك بسيطة وواضحة',
       title: 'ابدأ مجاناً لمدة 30 يوم.',
-      sub: 'جرّب Green Scan في متجرك بدون أي مخاطرة أو بطاقة بنكية — واختار الباقة المناسبة وقت ما تحب.',
+      sub: 'جرّب منظومة Green Scan الكاملة بدون ورق في متجرك بدون بطاقة بنكية — واختار الباقة المناسبة وقت ما تحب.',
       trialPill: 'تجربة مجانية 30 يوم على كل الباقات',
       monthly: 'شهري',
       yearly: 'سنوي',
@@ -397,16 +433,16 @@ const copy = {
         {
           id: 'starter',
           name: 'البداية (Starter)',
-          desc: 'للمتاجر الفردية، البوتيكات، والسوبر ماركت الصغير.',
+          desc: 'للمتاجر الفردية، البوتيكات، والسوبر ماركت الصغير بدون ورق.',
           monthlyPrice: 299,
           yearlyPrice: 239,
           popular: false,
           features: [
-            'فرع واحد + رمز QR خاص بمتجرك',
-            'حتى 1,000 منتج مع تحديث لحظي للأسعار',
-            'عمليات مسح باركود غير محدودة للعملاء',
-            'ظهور لوجو متجرك على شاشة سكانر العميل',
-            'سلة تسوق مدمجة لحساب الإجمالي قبل الكاشير',
+            'فرع واحد + نقطة بيع POS تعمل أوفلاين وأونلاين',
+            'فواتير رقمية بلمسة NFC و QR (بدون فاتورة ورق)',
+            'حتى 1,000 منتج + سكانر أسعار وعروض حي للعملاء',
+            'إدارة العروض والخصومات والضرائب من الداشبورد',
+            'مصمم فواتير بهوية متجرك + إيصال الهدايا',
           ],
         },
         {
@@ -417,12 +453,12 @@ const copy = {
           yearlyPrice: 479,
           popular: true,
           features: [
-            'حتى 5 فروع مع رمز QR مستقل لكل فرع',
-            'عدد منتجات غير محدود ومزامنة فورية للأسعار',
-            'عمليات مسح باركود غير محدودة للعملاء',
-            'تخصيص كامل بلوجو وهوية المتجر',
-            'إحصائيات حية لعدد المسحات وأكثر المنتجات بحثاً',
-            'دعم فني أولوية عبر واتساب والهاتف',
+            'حتى 5 فروع مع QR مستقل وPOS على الموبايل والتابلت',
+            'إرسال فواتير PDF تلقائياً على واتساب من رقم متجرك',
+            'منتجات غير محدودة + استيراد Excel وحماية المخزون',
+            'سجل عملاء CRM + دفع مقسّم (كاش، كارد، إنستاباي)',
+            'PIN لكل كاشير + مرتجعات بـ PIN المدير + سجل العمليات',
+            'مساعد ذكي AI Copilot وتقارير مبيعات لحظية',
           ],
         },
         {
@@ -433,37 +469,34 @@ const copy = {
           yearlyPrice: 1039,
           popular: false,
           features: [
-            'عدد فروع ورموز QR غير محدود',
-            'منتجات وعمليات مسح غير محدودة بأعلى سرعة',
-            'مساعدة كاملة في رفع وتجهيز الكتالوج لأول مرة',
-            'حسابات مستقلة لمديري الفروع',
-            'مدير حساب خاص ودعم فني مخصص',
+            'عدد فروع ونقاط بيع ورموز QR غير محدود',
+            'منظومة NFC وواتساب PDF ومصمم الفواتير الكامل',
+            'أدوار وصلاحيات دقيقة للموظفين وتصدير سجل العمليات',
+            'مساعدة كاملة في رفع الكتالوج وتجهيز الفروع',
+            'مدير حساب خاص ودعم فني أولوية',
           ],
         },
       ],
     },
     finale: {
-      pill: '30 يوم مجاناً · بدون بطاقة بنكية',
-      title: 'جاهز تستغنى عن ستيكر الأسعار للأبد؟',
-      sub: 'أنشئ حساب متجرك في أقل من دقيقة، ضيف لوجو وفروع متجرك، وهتلاقي رموز الـ QR جاهزة جوا لوحة التحكم فوراً.',
-      ctaSignUp: 'ابدأ تجربة 30 يوم مجاناً',
+      pill: '100% بدون ورق · ديمو مجاني 24 ساعة',
+      title: 'جاهز تحوّل متجرك لمتجر ذكي 100% بدون ورق؟',
+      sub: 'جرّب بوابة التاجر الكاملة ونقطة البيع POS وفواتير NFC وواتساب PDF ببيانات متجرك مجاناً لمدة 24 ساعة — بدون بطاقة بنكية.',
+      ctaSignUp: 'ابدأ تجربة ديمو مجانية',
       ctaLogin: 'تسجيل الدخول',
     },
     footer: {
-      tagline: 'خلّينا التسوق أمتع وأخف، ومعرفة الأسعار أسهل بدون ستيكرز.',
+      tagline: 'منظومة متكاملة 100% بدون ورق — نقطة بيع أوفلاين، فواتير NFC وواتساب PDF، وتسوق بدون ستيكرز.',
       pricing: 'الأسعار',
       login: 'تسجيل الدخول',
-      signup: 'إنشاء حساب',
-      dashboard: 'لوحة التحكم',
+      signup: 'ابدأ تجربة ديمو مجانية',
       rights: '© 2026 Green Scan. جميع الحقوق محفوظة.',
     },
   },
 } as const
 
 export function GreenScanLandingPage() {
-  const { auth } = useAuthStore()
   const { dir, setDir } = useDirection()
-  const isAuthenticated = Boolean(auth.user && auth.accessToken)
 
   const lang: Lang = dir === 'rtl' ? 'ar' : 'en'
   const toggleLang = () => {
@@ -474,9 +507,6 @@ export function GreenScanLandingPage() {
   }
 
   const [activeSceneIdx, setActiveSceneIdx] = React.useState(0)
-  const [isPlaying, setIsPlaying] = React.useState(true)
-  const [sceneProgress, setSceneProgress] = React.useState(0)
-  const [billing, setBilling] = React.useState<BillingCycle>('monthly')
   const [scrolled, setScrolled] = React.useState(false)
 
   const t = copy[lang]
@@ -490,24 +520,14 @@ export function GreenScanLandingPage() {
   }, [])
 
   React.useEffect(() => {
-    if (!isPlaying) return
-    const tickMs = 50
-    const step = (tickMs / SCENE_DURATION_MS) * 100
     const interval = setInterval(() => {
-      setSceneProgress((prev) => {
-        if (prev + step >= 100) {
-          setActiveSceneIdx((idx) => (idx + 1) % HERO_STORY_SCENES.length)
-          return 0
-        }
-        return prev + step
-      })
-    }, tickMs)
+      setActiveSceneIdx((idx) => (idx + 1) % HERO_STORY_SCENES.length)
+    }, SCENE_DURATION_MS)
     return () => clearInterval(interval)
-  }, [isPlaying])
+  }, [])
 
   const handleSelectScene = (idx: number) => {
     setActiveSceneIdx(idx)
-    setSceneProgress(0)
   }
 
   return (
@@ -524,11 +544,10 @@ export function GreenScanLandingPage() {
       {/* TELDA-STYLE ULTRA-CLEAN FLAT STICKY HEADER                             */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       <header
-        className={`sticky top-0 inset-x-0 z-50 transition-all duration-200 ${
-          scrolled
+        className={`sticky top-0 inset-x-0 z-50 transition-all duration-200 ${scrolled
             ? 'bg-white/85 backdrop-blur-xl border-b border-neutral-200/80'
             : 'bg-white border-b border-transparent'
-        }`}
+          }`}
       >
         <div className='mx-auto max-w-[1200px] h-18 sm:h-20 px-5 sm:px-8 flex items-center justify-between gap-4'>
           {/* Telda-inspired Minimalist Brand Mark */}
@@ -548,9 +567,10 @@ export function GreenScanLandingPage() {
           </a>
 
           {/* Center Minimal Navigation */}
-          <nav className='hidden md:flex items-center gap-8'>
+          <nav className='hidden md:flex items-center gap-7'>
             {[
-              { href: '#problem', label: t.nav.story },
+              { href: '#paperless', label: t.nav.paperless },
+              { href: '#features', label: t.nav.features },
               { href: '#stores', label: t.nav.stores },
               { href: '#how', label: t.nav.how },
               { href: '#pricing', label: t.nav.pricing },
@@ -576,15 +596,6 @@ export function GreenScanLandingPage() {
               <Globe className='size-3.5' />
               <span>{lang === 'en' ? 'العربية' : 'EN'}</span>
             </button>
-
-            {isAuthenticated && (
-              <Link
-                to='/dashboard'
-                className='hidden sm:inline-flex items-center h-9 px-3 rounded-full text-xs font-semibold text-[#00a827] hover:bg-[#00D632]/10 transition-colors'
-              >
-                {t.nav.dashboard}
-              </Link>
-            )}
 
             <Link
               to='/sign-in'
@@ -616,11 +627,10 @@ export function GreenScanLandingPage() {
             </div>
 
             <h1
-              className={`font-extrabold text-[#111111] ${
-                isRtl
+              className={`font-extrabold text-[#111111] ${isRtl
                   ? 'text-5xl sm:text-6xl lg:text-[72px] leading-[1.15] tracking-[-0.02em]'
                   : 'text-5xl sm:text-7xl lg:text-[78px] leading-[1.02] tracking-[-0.045em]'
-              }`}
+                }`}
             >
               <span className='block'>{t.hero.title1}</span>
               <span className='block text-neutral-400'>{t.hero.title2}</span>
@@ -647,6 +657,24 @@ export function GreenScanLandingPage() {
                 {t.hero.ctaLogin}
               </Link>
             </div>
+
+            {/* Key Platform Highlight Chips */}
+            <div className='flex flex-wrap items-center justify-center gap-2 pt-3'>
+              {t.hero.highlights.map((hl, idx) => {
+                const HIcon = hl.icon
+                return (
+                  <span
+                    key={idx}
+                    className='inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F7F5] border border-neutral-200/80 text-xs font-bold text-[#111111]'
+                  >
+                    <HIcon
+                      className={`size-3.5 text-[#00a827] ${'rotate' in hl && hl.rotate ? 'rotate-90' : ''}`}
+                    />
+                    <span>{hl.text}</span>
+                  </span>
+                )
+              })}
+            </div>
           </div>
 
           {/* ── Wide Telda-Style Rounded Visual Showcase Stage (All 5 Real-Life Scenes!) ── */}
@@ -661,9 +689,8 @@ export function GreenScanLandingPage() {
                       key={scene.id}
                       src={scene.image}
                       alt={isRtl ? scene.titleAr : scene.titleEn}
-                      className={`absolute inset-0 size-full object-cover object-center transition-opacity duration-700 ease-out ${
-                        isActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                      }`}
+                      className={`absolute inset-0 size-full object-cover object-center transition-opacity duration-700 ease-out ${isActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                        }`}
                       style={{
                         transform: isActive ? 'scale(1.06)' : 'scale(1.0)',
                         transitionProperty: 'opacity, transform',
@@ -674,83 +701,22 @@ export function GreenScanLandingPage() {
                   )
                 })}
 
-                {/* Soft Editorial Gradients */}
-                <div className='pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/65 via-black/25 to-transparent z-10' />
+                {/* Soft Bottom Editorial Gradient */}
                 <div className='pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/88 via-black/45 to-transparent z-10' />
-
-                {/* Top 5-Segment Progress Bar */}
-                <div dir='ltr' className='absolute top-4 inset-x-5 z-20 flex items-center gap-1.5'>
-                  {HERO_STORY_SCENES.map((scene, idx) => {
-                    const width =
-                      idx < activeSceneIdx
-                        ? 100
-                        : idx === activeSceneIdx
-                          ? sceneProgress
-                          : 0
-                    return (
-                      <button
-                        key={scene.id}
-                        type='button'
-                        onClick={() => handleSelectScene(idx)}
-                        aria-label={scene.chipEn}
-                        className='flex-1 h-1 rounded-full bg-white/30 overflow-hidden cursor-pointer hover:h-1.5 transition-all'
-                      >
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-75 ease-linear ${
-                            scene.isSolution ? 'bg-[#00D632]' : 'bg-white'
-                          }`}
-                          style={{ width: `${width}%` }}
-                        />
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Top Scene Pill + Play/Pause */}
-                <div className='absolute top-9 inset-x-5 z-20 flex items-center justify-between gap-2'>
-                  <span
-                    className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md ${
-                      currentScene.isSolution
-                        ? 'bg-[#00D632] text-[#061006]'
-                        : 'bg-black/50 text-white border border-white/15'
-                    }`}
-                  >
-                    <span
-                      className={`size-1.5 rounded-full ${
-                        currentScene.isSolution ? 'bg-[#061006]' : 'bg-amber-400 animate-pulse'
-                      }`}
-                    />
-                    <span>{isRtl ? currentScene.badgeAr : currentScene.badgeEn}</span>
-                  </span>
-
-                  <button
-                    type='button'
-                    onClick={() => setIsPlaying((p) => !p)}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className='size-9 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-all cursor-pointer'
-                  >
-                    {isPlaying ? <Pause className='size-3.5' /> : <Play className='size-3.5 ms-0.5' />}
-                  </button>
-                </div>
 
                 {/* Bottom Caption */}
                 <div className='absolute bottom-6 inset-x-6 z-20 space-y-2.5'>
-                  <div
-                    className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold backdrop-blur-md ${
-                      currentScene.isSolution
-                        ? 'bg-[#00D632] text-[#061006]'
-                        : 'bg-white/15 text-white border border-white/20'
-                    }`}
-                  >
-                    {currentScene.isSolution ? (
-                      <ScanLine className='size-3.5 shrink-0' />
-                    ) : activeSceneIdx === 0 ? (
-                      <AlertCircle className='size-3.5 text-amber-300 shrink-0' />
-                    ) : (
-                      <Tag className='size-3.5 text-amber-300 shrink-0' />
-                    )}
-                    <span>{isRtl ? currentScene.calloutAr : currentScene.calloutEn}</span>
-                  </div>
+                  {(() => {
+                    const SceneIcon = currentScene.icon
+                    return (
+                      <div className='inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold backdrop-blur-md bg-[#00D632] text-[#061006]'>
+                        <SceneIcon
+                          className={`size-3.5 shrink-0 ${currentScene.rotateIcon ? 'rotate-90' : ''}`}
+                        />
+                        <span>{isRtl ? currentScene.calloutAr : currentScene.calloutEn}</span>
+                      </div>
+                    )
+                  })()}
 
                   <h2 className='text-2xl sm:text-3xl font-extrabold text-white leading-tight tracking-tight'>
                     {isRtl ? currentScene.titleAr : currentScene.titleEn}
@@ -778,11 +744,10 @@ export function GreenScanLandingPage() {
                         key={scene.id}
                         type='button'
                         onClick={() => handleSelectScene(idx)}
-                        className={`w-full p-2.5 rounded-2xl flex items-center gap-3 text-start transition-all cursor-pointer border ${
-                          isActive
+                        className={`w-full p-2.5 rounded-2xl flex items-center gap-3 text-start transition-all cursor-pointer border ${isActive
                             ? 'bg-[#111111] text-white border-[#111111] shadow-md'
                             : 'bg-[#F8F9FA] text-[#111111] border-transparent hover:bg-neutral-100'
-                        }`}
+                          }`}
                       >
                         <img
                           src={scene.image}
@@ -794,9 +759,8 @@ export function GreenScanLandingPage() {
                             {isRtl ? scene.chipAr : scene.chipEn}
                           </p>
                           <p
-                            className={`text-[11px] truncate ${
-                              isActive ? 'text-neutral-300' : 'text-neutral-500'
-                            }`}
+                            className={`text-[11px] truncate ${isActive ? 'text-neutral-300' : 'text-neutral-500'
+                              }`}
                           >
                             {isRtl ? scene.calloutAr : scene.calloutEn}
                           </p>
@@ -804,19 +768,17 @@ export function GreenScanLandingPage() {
                         {scene.priceTag ? (
                           <span
                             dir='ltr'
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                              isActive
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${isActive
                                 ? 'bg-[#00D632] text-[#061006]'
                                 : 'bg-[#00D632]/15 text-[#008f20]'
-                            }`}
+                              }`}
                           >
                             {scene.priceTag}
                           </span>
                         ) : (
                           <span
-                            className={`size-2 rounded-full shrink-0 ${
-                              isActive ? 'bg-amber-400' : 'bg-neutral-300'
-                            }`}
+                            className={`size-2 rounded-full shrink-0 ${isActive ? 'bg-amber-400' : 'bg-neutral-300'
+                              }`}
                           />
                         )}
                       </button>
@@ -830,9 +792,34 @@ export function GreenScanLandingPage() {
       </section>
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* SECTION 2: TELDA Z-PATTERN — GOODBYE PAPER PRICE STICKERS              */}
+      {/* SECTION 2: 100% PAPERLESS RECEIPTS (ZERO PAPER · NFC · WHATSAPP PDF)   */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      <section id='problem' className='bg-[#F7F7F8] py-24 sm:py-32'>
+      <PaperlessReceiptSection isRtl={isRtl} />
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SECTION 2.2: INTERACTIVE SHOPPING JOURNEY FILM (SHELF TO RECEIPT)      */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <ShoppingJourneyFilm isRtl={isRtl} />
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SECTION 2.5: INTERACTIVE SINGLE LARGE TABLET POS (REAL UI SCREENS!)    */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <TabletPosShowcase isRtl={isRtl} />
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SECTION 3: COMPLETE MERCHANT ECOSYSTEM FEATURES BENTO SHOWCASE         */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <MerchantFeaturesShowcase isRtl={isRtl} />
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SECTION 3.5: OFFERS & WHATSAPP CUSTOMER CAMPAIGNS SHOWCASE             */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <OffersCampaignsShowcase isRtl={isRtl} />
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SECTION 4: UNIFIED BEFORE / AFTER — ZERO STICKERS TO INSTANT SCAN      */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <section id='stores' className='bg-white py-24 sm:py-32'>
         <div className='mx-auto max-w-[1200px] px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center'>
           {/* Copy Column */}
           <div className='lg:col-span-6 space-y-6'>
@@ -840,11 +827,10 @@ export function GreenScanLandingPage() {
               {t.problem.eyebrow}
             </span>
             <h2
-              className={`font-extrabold text-[#111111] ${
-                isRtl
-                  ? 'text-4xl sm:text-5xl leading-[1.18]'
-                  : 'text-4xl sm:text-5xl leading-[1.06] tracking-[-0.035em]'
-              }`}
+              className={`font-extrabold text-[#111111] ${isRtl
+                  ? 'text-3xl sm:text-5xl leading-[1.18]'
+                  : 'text-3xl sm:text-5xl leading-[1.06] tracking-[-0.035em]'
+                }`}
             >
               {t.problem.title}
             </h2>
@@ -867,90 +853,39 @@ export function GreenScanLandingPage() {
             </ul>
           </div>
 
-          {/* 2-Photo Editorial Collage Using Our Real-Life Struggle Photos */}
+          {/* 2-Photo Before vs. After Collage (1 Problem Photo + 1 Solution Photo) */}
           <div className='lg:col-span-6 grid grid-cols-2 gap-4'>
-            <div className='relative rounded-[28px] overflow-hidden h-[340px] sm:h-[400px] shadow-md group'>
+            {/* Problem Photo */}
+            <div className='relative rounded-[28px] overflow-hidden h-[340px] sm:h-[420px] shadow-md group'>
               <img
                 src='/images/landing/scene-missing-price.jpg'
                 alt={t.problem.img1Label}
                 className='size-full object-cover transition-transform duration-700 group-hover:scale-105'
               />
-              <div className='absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent' />
+              <div className='absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent' />
               <div className='absolute bottom-4 inset-x-4'>
-                <span className='inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 text-[#111111] text-[11px] font-bold shadow-sm'>
-                  <AlertCircle className='size-3 text-amber-500 shrink-0' />
+                <span className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/92 text-[#111111] text-[11px] font-bold shadow-sm max-w-full'>
+                  <AlertCircle className='size-3.5 text-amber-500 shrink-0' />
                   <span className='truncate'>{t.problem.img1Label}</span>
                 </span>
               </div>
             </div>
 
-            <div className='relative rounded-[28px] overflow-hidden h-[340px] sm:h-[400px] shadow-md sm:mt-8 group'>
+            {/* Solution Photo */}
+            <div className='relative rounded-[28px] overflow-hidden h-[340px] sm:h-[420px] shadow-lg sm:mt-8 ring-2 ring-[#00D632]/40 group'>
               <img
-                src='/images/landing/scene-sticker-hassle.jpg'
+                src='/images/landing/scene-green-scan.jpg'
                 alt={t.problem.img2Label}
                 className='size-full object-cover transition-transform duration-700 group-hover:scale-105'
               />
-              <div className='absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent' />
+              <div className='absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent' />
               <div className='absolute bottom-4 inset-x-4'>
-                <span className='inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 text-[#111111] text-[11px] font-bold shadow-sm'>
-                  <Tag className='size-3 text-amber-500 shrink-0' />
+                <span className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00D632] text-[#061006] text-[11px] font-extrabold shadow-sm max-w-full'>
+                  <ScanLine className='size-3.5 shrink-0' />
                   <span className='truncate'>{t.problem.img2Label}</span>
                 </span>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* SECTION 3: TELDA-STYLE LIFESTYLE CARDS (Supermarkets, Cosmetics, Fashion) */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      <section id='stores' className='bg-white py-24 sm:py-32'>
-        <div className='mx-auto max-w-[1200px] px-5 sm:px-8'>
-          <div className='max-w-2xl mb-14 space-y-3'>
-            <span className='text-xs font-bold uppercase tracking-[0.14em] text-[#00a827]'>
-              {t.stores.eyebrow}
-            </span>
-            <h2
-              className={`font-extrabold text-[#111111] ${
-                isRtl
-                  ? 'text-4xl sm:text-5xl leading-[1.18]'
-                  : 'text-4xl sm:text-5xl leading-[1.05] tracking-[-0.035em]'
-              }`}
-            >
-              {t.stores.title}
-            </h2>
-            <p className='text-base sm:text-lg text-neutral-500'>{t.stores.sub}</p>
-          </div>
-
-          <div className='grid grid-cols-1 md:grid-cols-3 gap-6'>
-            {t.stores.cards.map((card, idx) => (
-              <div
-                key={idx}
-                className='group rounded-[32px] bg-[#F7F7F8] border border-neutral-200/70 overflow-hidden flex flex-col hover:shadow-xl transition-all duration-300'
-              >
-                <div className='relative h-[310px] overflow-hidden'>
-                  <img
-                    src={card.image}
-                    alt={card.pill}
-                    className='size-full object-cover transition-transform duration-700 group-hover:scale-105'
-                  />
-                  <div className='absolute top-4 start-4'>
-                    <span className='inline-flex items-center px-3 py-1 rounded-full bg-white/92 backdrop-blur-md text-[#111111] text-[11px] font-bold shadow-sm'>
-                      {card.pill}
-                    </span>
-                  </div>
-                </div>
-                <div className='p-6 space-y-2 flex-1 flex flex-col justify-between'>
-                  <div className='space-y-1.5'>
-                    <h3 className='text-xl font-bold text-[#111111] tracking-tight'>
-                      {card.title}
-                    </h3>
-                    <p className='text-sm text-neutral-500 leading-relaxed'>{card.desc}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       </section>
@@ -966,19 +901,19 @@ export function GreenScanLandingPage() {
                 {t.how.eyebrow}
               </span>
               <h2
-                className={`font-extrabold text-[#111111] ${
-                  isRtl
+                className={`font-extrabold text-[#111111] ${isRtl
                     ? 'text-3xl sm:text-5xl leading-[1.18]'
                     : 'text-3xl sm:text-5xl leading-[1.06] tracking-[-0.035em]'
-                }`}
+                  }`}
               >
                 {t.how.title}
               </h2>
             </div>
 
-            <div className='grid grid-cols-1 md:grid-cols-3 gap-5'>
+            <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5'>
               {t.how.steps.map((step, idx) => {
-                const Icon = idx === 0 ? QrCode : idx === 1 ? Smartphone : ShoppingCart
+                const Icon =
+                  idx === 0 ? KeyRound : idx === 1 ? Monitor : idx === 2 ? CreditCard : Wifi
                 return (
                   <div
                     key={step.num}
@@ -986,7 +921,7 @@ export function GreenScanLandingPage() {
                   >
                     <div className='flex items-center justify-between'>
                       <div className='size-11 rounded-2xl bg-[#111111] text-[#00D632] flex items-center justify-center'>
-                        <Icon className='size-5' />
+                        <Icon className={`size-5 ${idx === 3 ? 'rotate-90' : ''}`} />
                       </div>
                       <span className='text-2xl font-extrabold text-neutral-200 tabular-nums'>
                         {step.num}
@@ -1018,170 +953,9 @@ export function GreenScanLandingPage() {
       </section>
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* SECTION 5: CLEAN TELDA-STYLE PRICING + 30-DAY FREE TRIAL               */}
+      {/* SECTION 5: INTERACTIVE GUESS-THE-PRICE REVEAL (500 LE + 1 LE/RECEIPT)  */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      <section id='pricing' className='bg-[#F7F7F8] py-24 sm:py-32 border-t border-neutral-200/70'>
-        <div className='mx-auto max-w-[1200px] px-5 sm:px-8'>
-          <div className='max-w-2xl mx-auto text-center space-y-4 mb-12'>
-            <div className='inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#00D632]/15 text-[#061006] text-xs font-bold'>
-              <Sparkles className='size-3.5 text-[#00a827]' />
-              <span>{t.pricing.trialPill}</span>
-            </div>
-
-            <h2
-              className={`font-extrabold text-[#111111] ${
-                isRtl
-                  ? 'text-4xl sm:text-5xl leading-[1.15]'
-                  : 'text-4xl sm:text-5xl leading-[1.04] tracking-[-0.035em]'
-              }`}
-            >
-              {t.pricing.title}
-            </h2>
-            <p className='text-base sm:text-lg text-neutral-500'>{t.pricing.sub}</p>
-
-            {/* Monthly / Yearly Toggle */}
-            <div className='pt-3 flex justify-center'>
-              <div className='inline-flex items-center p-1 rounded-full bg-white border border-neutral-200'>
-                <button
-                  type='button'
-                  onClick={() => setBilling('monthly')}
-                  className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                    billing === 'monthly'
-                      ? 'bg-[#111111] text-white'
-                      : 'text-neutral-500 hover:text-[#111111]'
-                  }`}
-                >
-                  {t.pricing.monthly}
-                </button>
-                <button
-                  type='button'
-                  onClick={() => setBilling('yearly')}
-                  className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                    billing === 'yearly'
-                      ? 'bg-[#111111] text-white'
-                      : 'text-neutral-500 hover:text-[#111111]'
-                  }`}
-                >
-                  <span>{t.pricing.yearly}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      billing === 'yearly'
-                        ? 'bg-[#00D632] text-[#061006]'
-                        : 'bg-[#00D632]/15 text-[#008f20]'
-                    }`}
-                  >
-                    {t.pricing.saveBadge}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 3 Clean Subscription Cards */}
-          <div className='grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch'>
-            {t.pricing.plans.map((plan) => {
-              const price = billing === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice
-              const isPopular = plan.popular
-
-              return (
-                <div
-                  key={plan.id}
-                  className={`rounded-[32px] p-7 sm:p-8 flex flex-col justify-between transition-all duration-300 ${
-                    isPopular
-                      ? 'bg-[#111111] text-white shadow-[0_24px_60px_rgba(0,0,0,0.2)]'
-                      : 'bg-white text-[#111111] border border-neutral-200/80 hover:shadow-lg'
-                  }`}
-                >
-                  <div className='space-y-6'>
-                    <div className='space-y-1.5'>
-                      <div className='flex items-center justify-between gap-2'>
-                        <h3 className='text-xl font-bold'>{plan.name}</h3>
-                        {isPopular && (
-                          <span className='px-3 py-1 rounded-full bg-[#00D632] text-[#061006] text-[10px] font-extrabold uppercase tracking-wider'>
-                            {t.pricing.popularBadge}
-                          </span>
-                        )}
-                      </div>
-                      <p
-                        className={`text-xs leading-relaxed ${
-                          isPopular ? 'text-neutral-400' : 'text-neutral-500'
-                        }`}
-                      >
-                        {plan.desc}
-                      </p>
-                    </div>
-
-                    <div className='pb-5 border-b border-current/10'>
-                      <div className='flex items-baseline gap-1.5' dir='ltr'>
-                        <span className='text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums'>
-                          {price.toLocaleString()}
-                        </span>
-                        <span
-                          className={`text-lg font-bold ${
-                            isPopular ? 'text-[#00D632]' : 'text-[#111111]'
-                          }`}
-                        >
-                          LE
-                        </span>
-                        <span
-                          className={`text-xs font-medium ${
-                            isPopular ? 'text-neutral-400' : 'text-neutral-500'
-                          }`}
-                        >
-                          {t.pricing.perMonth}
-                        </span>
-                      </div>
-
-                      <div className='mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold'>
-                        <Gift className='size-3.5 text-[#00D632]' />
-                        <span className={isPopular ? 'text-[#00D632]' : 'text-[#009924]'}>
-                          {t.pricing.trialNote}
-                        </span>
-                      </div>
-                    </div>
-
-                    <ul className='space-y-3'>
-                      {plan.features.map((feat, i) => (
-                        <li
-                          key={i}
-                          className={`flex items-start gap-2.5 text-xs sm:text-[13px] leading-relaxed ${
-                            isPopular ? 'text-neutral-200' : 'text-neutral-600'
-                          }`}
-                        >
-                          <span
-                            className={`mt-0.5 size-4 rounded-full flex items-center justify-center shrink-0 ${
-                              isPopular
-                                ? 'bg-[#00D632] text-[#061006]'
-                                : 'bg-[#00D632]/15 text-[#009924]'
-                            }`}
-                          >
-                            <Check className='size-2.5 stroke-[3]' />
-                          </span>
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className='pt-8'>
-                    <Link
-                      to='/sign-up'
-                      className={`w-full h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-2 transition-all active:scale-95 ${
-                        isPopular
-                          ? 'bg-[#00D632] hover:bg-[#19e848] text-[#061006]'
-                          : 'bg-[#111111] hover:bg-neutral-800 text-white'
-                      }`}
-                    >
-                      <span>{t.pricing.cta}</span>
-                      <ArrowRight className={`size-4 ${isRtl ? 'rotate-180' : ''}`} />
-                    </Link>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </section>
+      <InteractivePricingSection isRtl={isRtl} />
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/* SECTION 6: TELDA-STYLE MINIMALIST CLOSING BANNER                       */}
@@ -1194,11 +968,10 @@ export function GreenScanLandingPage() {
           </span>
 
           <h2
-            className={`font-extrabold text-white max-w-3xl mx-auto ${
-              isRtl
+            className={`font-extrabold text-white max-w-3xl mx-auto ${isRtl
                 ? 'text-4xl sm:text-5xl leading-[1.18]'
                 : 'text-4xl sm:text-6xl leading-[1.04] tracking-[-0.035em]'
-            }`}
+              }`}
           >
             {t.finale.title}
           </h2>
@@ -1248,11 +1021,6 @@ export function GreenScanLandingPage() {
             <Link to='/sign-up' className='hover:text-[#111111] transition-colors'>
               {t.footer.signup}
             </Link>
-            {isAuthenticated && (
-              <Link to='/dashboard' className='hover:text-[#111111] transition-colors'>
-                {t.footer.dashboard}
-              </Link>
-            )}
           </div>
         </div>
 

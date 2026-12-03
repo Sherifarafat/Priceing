@@ -978,7 +978,12 @@ router.post('/:id/return', authenticate, async (req: AuthRequest, res: Response)
     if (willBeFullReturn) {
       refundAmount = Math.round(remainingGrandBefore * 100) / 100
     } else {
-      const ratio = invoice.subtotal > 0 ? Number(invoice.grandTotal || 0) / Number(invoice.subtotal) : 1
+      const itemsNetBase = invoice.items.reduce(
+        (sum, it) => sum + Number(it.totalPrice || it.unitPrice * it.quantity || 0),
+        0
+      )
+      const baseDenominator = itemsNetBase > 0 ? itemsNetBase : Number(invoice.subtotal || 0)
+      const ratio = baseDenominator > 0 ? Number(invoice.grandTotal || 0) / baseDenominator : 1
       refundAmount = Math.min(
         remainingGrandBefore,
         Math.round(returnedSubtotal * ratio * 100) / 100

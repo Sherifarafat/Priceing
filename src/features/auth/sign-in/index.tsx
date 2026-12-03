@@ -10,11 +10,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  ScanLine,
-  Tag,
-  Check,
   ArrowRight,
-  ShoppingCart,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
@@ -35,6 +31,7 @@ import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { GreenScanLogo } from '@/components/green-scan-logo'
 import { useDirection } from '@/context/direction-provider'
+import { LoginEcosystemShowcase } from './components/login-ecosystem-showcase'
 
 const APPLE_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Arabic", "Plus Jakarta Sans", "Readex Pro", system-ui, sans-serif'
@@ -43,25 +40,15 @@ const signInCopy = {
   en: {
     title: 'Welcome back',
     subPrefix: 'Sign in to your',
-    subSuffix: 'store portal and manage live prices effortlessly.',
+    subSuffix: 'portal to manage POS, paperless NFC & WhatsApp receipts, stock & branches.',
     userLabel: 'Username or Email',
     userPlaceholder: 'e.g. sherif or store@email.com',
     passLabel: 'Password',
     forgot: 'Forgot password?',
     submit: 'Log In',
-    newUser: 'New to Green Scan?',
-    createAccount: 'Create an account',
+    newUser: 'Want to try it first?',
+    createAccount: 'Start Free Demo',
     adminChip: 'Super Admin:',
-    badge: 'Zero Price Stickers',
-    cardHeader: 'Green Scan Live',
-    productName: 'Roasted Coffee',
-    addToCart: 'Add to Cart',
-    heroLine1: 'Shopping made fun.',
-    heroLine2: 'Prices in a snap.',
-    heroSub:
-      'Update prices once and let every shopper scan barcodes live with their phone camera — no paper tags required.',
-    check1: 'No app download',
-    check2: 'Live store QR',
     errUserRequired: 'Please enter your username or email.',
     errPassRequired: 'Please enter your password.',
     errInvalid: 'Invalid credentials. Use: sherif / 123456',
@@ -69,25 +56,15 @@ const signInCopy = {
   ar: {
     title: 'أهلاً بعودتك',
     subPrefix: 'سجّل دخولك لبوابة',
-    subSuffix: 'وأدر أسعار ومنتجات متجرك بكل سهولة.',
+    subSuffix: 'لإدارة نقطة البيع، فواتير NFC وواتساب بدون ورق، المخزون والفروع.',
     userLabel: 'اسم المستخدم أو البريد الإلكتروني',
     userPlaceholder: 'مثال: sherif أو store@email.com',
     passLabel: 'كلمة المرور',
     forgot: 'نسيت كلمة المرور؟',
     submit: 'تسجيل الدخول',
-    newUser: 'جديد في Green Scan؟',
-    createAccount: 'إنشاء حساب جديد',
+    newUser: 'حابب تجرب المنظومة الأول؟',
+    createAccount: 'ابدأ تجربة ديمو مجانية',
     adminChip: 'سوبر أدمن:',
-    badge: 'بدون ستيكر أسعار',
-    cardHeader: 'سكانر Green Scan الحي',
-    productName: 'بن / قهوة طازجة',
-    addToCart: 'أضف للسلة',
-    heroLine1: 'التسوق بقى أمتع.',
-    heroLine2: 'والسعر في لحظة.',
-    heroSub:
-      'عدّل السعر مرة واحدة وخلي كل عميل يمسح الباركود بكاميرا موبايله ويعرف السعر فوراً — بدون أي ستيكر ورقي.',
-    check1: 'بدون تحميل تطبيقات',
-    check2: 'QR حي لمتجرك',
     errUserRequired: 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني.',
     errPassRequired: 'يرجى إدخال كلمة المرور.',
     errInvalid: 'بيانات الدخول غير صحيحة. جرّب: sherif / 123456',
@@ -412,80 +389,8 @@ export function SignIn() {
           </Form>
         </div>
 
-        {/* ── RIGHT COLUMN: Signature Green Scan Brand Panel ── */}
-        <div className='relative rounded-[1.75rem] bg-[#00D632] text-[#061006] p-7 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[510px] max-lg:hidden'>
-          {/* Subtle Dot Texture */}
-          <div
-            className='pointer-events-none absolute inset-0 opacity-[0.08]'
-            style={{
-              backgroundImage: 'radial-gradient(#061006 1.2px, transparent 1.2px)',
-              backgroundSize: '22px 22px',
-            }}
-          />
-
-          {/* Top Brand Tag */}
-          <div className='relative z-10 flex items-center justify-between'>
-            <div className='inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#061006]/10 border border-[#061006]/15 text-[11px] font-bold tracking-wider uppercase'>
-              <Tag className='size-3.5' />
-              <span>{t.badge}</span>
-            </div>
-            <div className='size-9 rounded-full bg-[#061006] text-[#00D632] flex items-center justify-center'>
-              <ScanLine className='size-4' />
-            </div>
-          </div>
-
-          {/* Centerpiece: Sleek Green Scan Live Price Card Preview */}
-          <div className='relative z-10 my-6 flex flex-col items-center justify-center'>
-            <div className='w-full max-w-[300px] rounded-[28px] bg-[#061006] text-white p-5 shadow-[0_28px_60px_rgba(6,16,6,0.35)] space-y-4'>
-              {/* Mini Viewfinder Header */}
-              <div className='flex items-center justify-between'>
-                <div className='flex items-center gap-2'>
-                  <div className='size-7 rounded-full bg-[#00D632] text-[#061006] flex items-center justify-center font-black text-[10px]'>
-                    GS
-                  </div>
-                  <span className='text-xs font-bold text-white/90'>{t.cardHeader}</span>
-                </div>
-                <span className='text-[10px] font-mono text-[#00D632] font-bold bg-[#00D632]/15 px-2 py-0.5 rounded-full'>
-                  0.1s
-                </span>
-              </div>
-
-              {/* Inner Bright Green Scanned Price Card */}
-              <div className='rounded-2xl bg-[#00D632] text-[#061006] p-4 text-center space-y-2'>
-                <p className='text-sm font-extrabold'>{t.productName}</p>
-                <div className='flex items-baseline justify-center gap-1' dir='ltr'>
-                  <span className='text-4xl font-extrabold tracking-tight tabular-nums'>65.00</span>
-                  <span className='text-base font-bold opacity-80'>LE</span>
-                </div>
-                <div className='w-full py-2 rounded-xl bg-[#061006] text-white text-[11px] font-bold flex items-center justify-center gap-1.5'>
-                  <ShoppingCart className='size-3.5' />
-                  <span>{t.addToCart}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Brand Copy */}
-          <div className='relative z-10 space-y-3'>
-            <h2 className='text-2xl sm:text-[26px] font-extrabold tracking-tight leading-tight text-[#061006]'>
-              {t.heroLine1}
-              <br />
-              {t.heroLine2}
-            </h2>
-            <p className='text-xs font-semibold text-[#061006]/80 leading-relaxed max-w-sm'>
-              {t.heroSub}
-            </p>
-
-            <div className='flex flex-wrap items-center gap-3 pt-1 text-[11px] font-bold text-[#061006]/85'>
-              <span className='inline-flex items-center gap-1'>
-                <Check className='size-3.5 stroke-[3]' /> {t.check1}
-              </span>
-              <span className='inline-flex items-center gap-1'>
-                <Check className='size-3.5 stroke-[3]' /> {t.check2}
-              </span>
-            </div>
-          </div>
-        </div>
+        {/* ── RIGHT COLUMN: Interactive Multi-Feature Green Scan Ecosystem Showcase ── */}
+        <LoginEcosystemShowcase isAr={isAr} />
       </div>
     </div>
   )

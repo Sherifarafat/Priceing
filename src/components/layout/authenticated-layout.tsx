@@ -10,9 +10,11 @@ import { Footer } from '@/components/layout/footer'
 import { SkipToMain } from '@/components/skip-to-main'
 import { FloatingAiButton } from '@/components/floating-ai-button'
 import { BilingualAutoTranslator } from '@/components/bilingual-auto-translator'
+import { DemoModeBanner } from '@/components/layout/demo-mode-banner'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { api } from '@/lib/api-client'
+import { isLocalDemoActive } from '@/lib/local-demo-sandbox'
 
 function getJwtPayload(token: string | null): { id?: string; role?: string } | null {
   if (!token) return null
@@ -36,6 +38,9 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   React.useEffect(() => {
     // Self-heal stale localStorage JWT if it belongs to a different user/role than active session
     const syncAuthToken = async () => {
+      // Local 24-hour Demo Sandbox uses its own local-demo-token (skip backend JWT validation)
+      if (isLocalDemoActive()) return
+
       const authUser = useAuthStore.getState().auth.user
       if (authUser) {
         const storedToken = localStorage.getItem('saas_auth_token')
@@ -100,6 +105,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
             )}
           >
             <div className='flex min-h-0 flex-1 flex-col h-full'>
+              <DemoModeBanner />
               {children ?? <Outlet />}
             </div>
             <Footer />

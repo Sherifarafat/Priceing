@@ -1,5 +1,7 @@
+import * as React from 'react'
 import { Link } from '@tanstack/react-router'
-import { Check, Gift, QrCode, RefreshCw, Smile } from 'lucide-react'
+import { Camera, Store, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { GreenScanLogo } from '@/components/green-scan-logo'
@@ -7,64 +9,92 @@ import { useDirection } from '@/context/direction-provider'
 import { SignUpForm } from './components/sign-up-form'
 
 const APPLE_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Arabic", "Plus Jakarta Sans", "Readex Pro", system-ui, sans-serif'
+  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Arabic", "Helvetica Neue", system-ui, sans-serif'
 
-const signUpCopy = {
+const demoCopy = {
   en: {
-    title: 'Create your account',
-    subPrefix: 'Start with',
-    subSuffix: 'in under a minute and say goodbye to paper price stickers.',
-    haveAccount: 'Already have an account?',
+    title: 'Start Free Demo',
+    subPrefix: 'Enter your details & store info to launch a full 24-hour',
+    subSuffix: 'merchant demo — saved 100% locally on your device.',
+    haveAccount: 'Already a Green Scan merchant?',
     login: 'Log in',
-    badge: '30-Day Free Trial',
-    features: [
-      {
-        title: 'One QR code for your entire store',
-        desc: 'Shoppers scan once in their browser — zero app downloads needed.',
-      },
-      {
-        title: 'No more peeling or reprinting stickers',
-        desc: 'Update any price once and it reflects immediately on every phone.',
-      },
-      {
-        title: 'Shopping made fun & transparent',
-        desc: 'Instant green price cards in LE with a built-in cart calculator.',
-      },
-    ],
-    free: '30-Day Free Trial',
-    noCard: 'No credit card required',
+    uploadLogo: 'Add store logo',
+    changeLogo: 'Change logo',
+    invalidImage: 'Please choose a valid image file.',
   },
   ar: {
-    title: 'أنشئ حسابك الآن',
-    subPrefix: 'ابدأ مع',
-    subSuffix: 'في أقل من دقيقة واستغنى عن ستيكرات الأسعار الورقية للأبد.',
-    haveAccount: 'لديك حساب بالفعل؟',
+    title: 'ابدأ تجربة ديمو مجانية',
+    subPrefix: 'سجّل بياناتك وبيانات متجرك وافتح تجربة تاجر كاملة لمدة 24 ساعة في',
+    subSuffix: '— كل شغلك محفوظ محلياً على جهازك فقط.',
+    haveAccount: 'عندك حساب تاجر بالفعل؟',
     login: 'تسجيل الدخول',
-    badge: 'تجربة مجانية 30 يوم',
-    features: [
-      {
-        title: 'كود QR واحد لمتجرك بالكامل',
-        desc: 'العميل يمسحه مرة واحدة من المتصفح — بدون تحميل أي تطبيق.',
-      },
-      {
-        title: 'وداعاً لستيكرات الأسعار اللي بتتلف',
-        desc: 'عدّل أي سعر مرة واحدة وهيسمّع فوراً على موبايل كل عميل.',
-      },
-      {
-        title: 'تسوق أمتع وأسهل للعميل',
-        desc: 'بطاقة سعر خضراء فورية بـ LE مع حاسبة سلة مدمجة قبل الكاشير.',
-      },
-    ],
-    free: 'تجربة مجانية 30 يوم',
-    noCard: 'بدون بطاقة بنكية',
+    uploadLogo: 'إضافة لوجو المتجر',
+    changeLogo: 'تغيير اللوجو',
+    invalidImage: 'يرجى اختيار ملف صورة صحيح.',
   },
 } as const
+
+/**
+ * Compresses & crops uploaded store logo into a crisp 256x256 square data URL
+ * so it persists cleanly in localStorage and looks sharp in sidebar, POS, and PDFs.
+ */
+function resizeLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Failed to read file'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('Invalid image'))
+      img.onload = () => {
+        const size = 256
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(String(reader.result || ''))
+          return
+        }
+        const minSide = Math.min(img.width, img.height)
+        const sx = (img.width - minSide) / 2
+        const sy = (img.height - minSide) / 2
+        ctx.clearRect(0, 0, size, size)
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size)
+        try {
+          resolve(canvas.toDataURL('image/webp', 0.88))
+        } catch {
+          resolve(canvas.toDataURL('image/png'))
+        }
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+  })
+}
 
 export function SignUp() {
   const { dir } = useDirection()
   const isAr = dir === 'rtl'
-  const t = signUpCopy[isAr ? 'ar' : 'en']
-  const icons = [QrCode, RefreshCw, Smile]
+  const t = demoCopy[isAr ? 'ar' : 'en']
+
+  const [storeLogo, setStoreLogo] = React.useState<string>('')
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null)
+
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      toast.error(t.invalidImage)
+      return
+    }
+    try {
+      const dataUrl = await resizeLogoFile(file)
+      setStoreLogo(dataUrl)
+    } catch {
+      toast.error(t.invalidImage)
+    }
+  }
 
   return (
     <div
@@ -87,25 +117,86 @@ export function SignUp() {
         </div>
       </div>
 
-      {/* Main Split Card (Green Scan Identity) */}
-      <div className='w-full max-w-5xl bg-card border border-border/70 rounded-[2.25rem] shadow-[0_24px_70px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_70px_rgba(0,0,0,0.5)] p-5 sm:p-7 lg:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10 items-stretch relative z-10 mt-10 sm:mt-0'>
-        {/* ── LEFT COLUMN: Sign Up Form with Green Scan Logo ── */}
-        <div className='w-full max-w-sm mx-auto flex flex-col justify-center py-4'>
-          <div className='mb-5 flex justify-center'>
-            <Link to='/' className='transition-transform hover:scale-105'>
-              <GreenScanLogo size='lg' showText={false} />
-            </Link>
+      {/* Single Clean Centered Registration Card */}
+      <div className='w-full max-w-xl bg-card border border-border/70 rounded-[2.25rem] shadow-[0_24px_70px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_70px_rgba(0,0,0,0.5)] p-6 sm:p-8 lg:p-10 relative z-10 mt-14 sm:mt-10'>
+        <div className='w-full mx-auto flex flex-col justify-center'>
+          {/* Interactive Circular Store Logo Avatar Picker */}
+          <div className='mb-4 flex flex-col items-center gap-2'>
+            <input
+              ref={fileInputRef}
+              type='file'
+              accept='image/*'
+              onChange={handleLogoChange}
+              className='hidden'
+              aria-label={t.uploadLogo}
+            />
+
+            <div className='relative group'>
+              <button
+                type='button'
+                onClick={() => fileInputRef.current?.click()}
+                className='relative size-22 sm:size-24 rounded-full border-2 border-dashed border-border hover:border-[#00D632] bg-muted/50 dark:bg-muted/25 flex items-center justify-center overflow-hidden transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer shadow-xs'
+                title={storeLogo ? t.changeLogo : t.uploadLogo}
+              >
+                {storeLogo ? (
+                  <>
+                    <img
+                      src={storeLogo}
+                      alt='Store logo'
+                      className='size-full object-cover'
+                    />
+                    <div className='absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center'>
+                      <Camera className='size-5 text-white' />
+                    </div>
+                  </>
+                ) : (
+                  <div className='flex flex-col items-center justify-center gap-1 text-muted-foreground group-hover:text-foreground transition-colors'>
+                    <Store className='size-7 stroke-[1.75]' />
+                  </div>
+                )}
+              </button>
+
+              {/* Bottom Camera Badge */}
+              <button
+                type='button'
+                onClick={() => fileInputRef.current?.click()}
+                className='absolute -bottom-0.5 end-0 size-7 rounded-full bg-[#111111] dark:bg-[#00D632] text-[#00D632] dark:text-[#051207] border-2 border-card flex items-center justify-center shadow-sm hover:scale-110 transition-transform cursor-pointer'
+                aria-label={storeLogo ? t.changeLogo : t.uploadLogo}
+              >
+                <Camera className='size-3.5' />
+              </button>
+
+              {/* Remove Logo Button (when uploaded) */}
+              {storeLogo && (
+                <button
+                  type='button'
+                  onClick={() => setStoreLogo('')}
+                  className='absolute -top-0.5 start-0 size-6 rounded-full bg-neutral-900/90 hover:bg-red-600 text-white border-2 border-card flex items-center justify-center shadow-sm transition-colors cursor-pointer'
+                  aria-label='Remove logo'
+                >
+                  <X className='size-3' />
+                </button>
+              )}
+            </div>
+
+            <button
+              type='button'
+              onClick={() => fileInputRef.current?.click()}
+              className='text-[11px] font-semibold text-muted-foreground hover:text-[#00a827] dark:hover:text-[#00D632] transition-colors cursor-pointer'
+            >
+              {storeLogo ? t.changeLogo : t.uploadLogo}
+            </button>
           </div>
 
           <h1 className='text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground text-center'>
             {t.title}
           </h1>
-          <p className='text-xs sm:text-[13px] text-muted-foreground text-center mt-2 max-w-xs mx-auto leading-relaxed'>
+          <p className='text-xs sm:text-[13px] text-muted-foreground text-center mt-1.5 max-w-md mx-auto leading-relaxed'>
             {t.subPrefix} <span className='font-bold text-foreground'>Green Scan</span> {t.subSuffix}
           </p>
 
-          <div className='mt-7'>
-            <SignUpForm />
+          <div className='mt-6'>
+            <SignUpForm storeLogo={storeLogo} />
           </div>
 
           <p className='text-center text-xs text-muted-foreground mt-5'>
@@ -117,51 +208,6 @@ export function SignUp() {
               {t.login}
             </Link>
           </p>
-        </div>
-
-        {/* ── RIGHT COLUMN: Dark Obsidian + Electric Green Brand Panel ── */}
-        <div className='relative rounded-[1.75rem] bg-[#061006] text-white p-7 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[510px] max-lg:hidden'>
-          <div className='pointer-events-none absolute -top-20 -end-20 size-64 rounded-full bg-[#00D632]/25 blur-3xl' />
-          <div className='pointer-events-none absolute -bottom-24 -start-16 size-64 rounded-full bg-[#00D632]/15 blur-3xl' />
-
-          {/* Top Logo */}
-          <div className='relative z-10 flex items-center justify-between'>
-            <GreenScanLogo size='sm' inverted className='[&_span]:text-white' />
-            <span className='px-3 py-1 rounded-full bg-[#00D632]/15 text-[#00D632] text-[10px] font-bold tracking-widest uppercase'>
-              {t.badge}
-            </span>
-          </div>
-
-          {/* Center Feature Highlights */}
-          <div className='relative z-10 space-y-3.5 my-6'>
-            {t.features.map((item, idx) => {
-              const Icon = icons[idx]
-              return (
-                <div
-                  key={idx}
-                  className='rounded-2xl bg-white/[0.06] border border-white/10 p-4 flex items-start gap-3.5 backdrop-blur-xs'
-                >
-                  <div className='size-10 rounded-xl bg-[#00D632] text-[#061006] flex items-center justify-center shrink-0'>
-                    <Icon className='size-5' />
-                  </div>
-                  <div className='space-y-0.5'>
-                    <h3 className='text-sm font-bold text-white'>{item.title}</h3>
-                    <p className='text-xs text-neutral-400 leading-relaxed'>{item.desc}</p>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Bottom Pill */}
-          <div className='relative z-10 flex items-center justify-between pt-4 border-t border-white/10 text-xs text-neutral-400'>
-            <span className='inline-flex items-center gap-1.5 font-semibold text-white'>
-              <Gift className='size-3.5 text-[#00D632]' /> {t.free}
-            </span>
-            <span className='inline-flex items-center gap-1.5 font-semibold text-[#00D632]'>
-              <Check className='size-3.5 stroke-[3]' /> {t.noCard}
-            </span>
-          </div>
         </div>
       </div>
     </div>

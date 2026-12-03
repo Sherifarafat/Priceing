@@ -3,7 +3,7 @@ import {
   Plus,
   Minus,
   RotateCcw,
-  Percent,
+  BadgePercent,
   PauseCircle,
   StickyNote,
   Check,
@@ -11,35 +11,31 @@ import {
 } from 'lucide-react'
 import { useDirection } from '@/context/direction-provider'
 import type { POSCartItem } from '../types'
+import type { PosTotalsResult } from '../lib/pos-pricing'
 
 interface PosCartProps {
   cartItems: POSCartItem[]
-  discountPercent: number
-  onDiscountChange: (pct: number) => void
+  pricing: PosTotalsResult
   onUpdateQuantity: (productId: string, delta: number) => void
   onUpdateItemNote: (productId: string, note: string) => void
   onRemoveItem?: (productId: string) => void
   onClearCart: () => void
   onHoldOrder: (label?: string) => void
   onOpenCheckout: () => void
-  vatRate?: number
 }
 
 export function PosCart({
   cartItems,
-  discountPercent,
-  onDiscountChange,
+  pricing,
   onUpdateQuantity,
   onUpdateItemNote,
   onRemoveItem: _onRemoveItem,
   onClearCart,
   onHoldOrder,
   onOpenCheckout,
-  vatRate = 0.14,
 }: PosCartProps) {
   const { dir } = useDirection()
   const isAr = dir === 'rtl'
-  const [showDiscountInput, setShowDiscountInput] = React.useState(false)
   const [editingNoteId, setEditingNoteId] = React.useState<string | null>(null)
   const [noteDraft, setNoteDraft] = React.useState<string>('')
   const [showHoldPrompt, setShowHoldPrompt] = React.useState(false)
@@ -54,12 +50,15 @@ export function PosCart({
     }
   }, [cartItems.length])
 
-  // Calculations
-  const subtotal = cartItems.reduce((acc, item) => acc + item.total, 0)
-  const discountAmount = subtotal * (discountPercent / 100)
-  const taxableAmount = Math.max(0, subtotal - discountAmount)
-  const taxAmount = taxableAmount * vatRate
-  const grandTotal = taxableAmount + taxAmount
+  // Dashboard-driven totals (Per-item Offers BEFORE tax, Dashboard Fees/Taxes AT THE END)
+  const {
+    grossSubtotal,
+    discountTotal,
+    netSubtotal,
+    feeBreakdowns,
+    grandTotal,
+    itemMap,
+  } = pricing
   const totalItemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0)
 
   const handleOpenNoteEditor = (item: POSCartItem) => {
@@ -178,6 +177,14 @@ export function PosCart({
             const maxStock = isService ? Infinity : Math.max(0, item.product.stocks ?? 0)
             const isAtMaxStock = !isService && item.quantity >= maxStock
             const isEditingThisNote = editingNoteId === item.product.id
+            const priced = itemMap[item.product.id]
+            const activeOffer = priced?.activeOffer || null
+            const hasDiscount = Boolean(activeOffer && priced && priced.lineDiscountTotal > 0)
+            const originalUnit = priced?.originalUnitPrice ?? item.unitPrice
+            const discountedUnit = priced?.discountedUnitPrice ?? item.unitPrice
+            const originalLine = priced?.originalLineTotal ?? item.total
+            const netLine = priced?.netLineTotal ?? item.total
+            const savedLine = priced?.lineDiscountTotal ?? 0
 
             return (
               <div
@@ -213,16 +220,40 @@ export function PosCart({
                       </button>
                     </div>
 
-                    <div className='text-xs text-[#7a827b] dark:text-neutral-400 font-mono mt-0.5 flex items-center gap-2'>
-                      <span>
-                        E£ {item.unitPrice.toFixed(2)} {isAr ? 'للقطعة' : 'each'}
-                      </span>
+                    <div className='text-xs text-[#7a827b] dark:text-neutral-400 font-mono mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5'>
+                      {hasDiscount ? (
+                        <span className='inline-flex items-baseline gap-1.5' dir='ltr'>
+                          <span className='line-through text-[11px] text-[#9aa29b] dark:text-neutral-500'>
+                            E£ {originalUnit.toFixed(2)}
+                          </span>
+                          <span className='font-bold text-[#059624] dark:text-[#3EEA85]'>
+                            E£ {discountedUnit.toFixed(2)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span>
+                          E£ {discountedUnit.toFixed(2)} {isAr ? 'للقطعة' : 'each'}
+                        </span>
+                      )}
                       {!isService && isAtMaxStock && (
                         <span className='text-[10px] font-sans font-bold text-amber-600 dark:text-amber-400'>
                           {isAr ? `(الحد الأقصى ${maxStock})` : `(Max ${maxStock})`}
                         </span>
                       )}
                     </div>
+
+                    {hasDiscount && activeOffer && (
+                      <div className='mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#00d632]/12 text-[#059624] dark:text-[#3EEA85] text-[10px] font-bold max-w-full'>
+                        <BadgePercent className='size-3 shrink-0' />
+                        <span className='truncate'>
+                          {activeOffer.title} (
+                          {activeOffer.discountType === 'PERCENTAGE'
+                            ? `-${activeOffer.discountValue}%`
+                            : `-E£ ${activeOffer.discountValue}`}
+                          )
+                        </span>
+                      </div>
+                    )}
 
                     {item.note && !isEditingThisNote && (
                       <button
@@ -261,12 +292,21 @@ export function PosCart({
                       </button>
                     </div>
 
-                    <strong
-                      className='font-mono font-black text-xs text-[#111] dark:text-white min-w-[65px] text-end'
-                      dir='ltr'
-                    >
-                      E£ {item.total.toFixed(2)}
-                    </strong>
+                    <div className='min-w-[70px] text-end flex flex-col items-end' dir='ltr'>
+                      {hasDiscount && (
+                        <span className='font-mono text-[10px] line-through text-[#9aa29b] dark:text-neutral-500 leading-tight'>
+                          E£ {originalLine.toFixed(2)}
+                        </span>
+                      )}
+                      <strong className='font-mono font-black text-xs text-[#111] dark:text-white leading-tight'>
+                        E£ {netLine.toFixed(2)}
+                      </strong>
+                      {hasDiscount && (
+                        <span className='font-mono text-[9.5px] font-bold text-[#059624] dark:text-[#3EEA85] leading-tight'>
+                          -E£ {savedLine.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -317,70 +357,59 @@ export function PosCart({
       </div>
 
       {/* ── Summary & Checkout Button (Pinned Bottom) ── */}
-      <div className='shrink-0 pt-3 border-t border-[#e8ece8] dark:border-neutral-800 space-y-2.5'>
+      <div className='shrink-0 pt-3 border-t border-[#e8ece8] dark:border-neutral-800 space-y-2'>
         <div className='flex justify-between items-center text-xs text-[#687168] dark:text-neutral-400'>
-          <span>{isAr ? 'المجموع الفرعي:' : 'Subtotal:'}</span>
+          <span>
+            {discountTotal > 0
+              ? isAr
+                ? 'المجموع قبل الخصم:'
+                : 'Subtotal (before discount):'
+              : isAr
+                ? 'المجموع الفرعي:'
+                : 'Subtotal:'}
+          </span>
           <strong className='font-mono text-[#101410] dark:text-neutral-100 font-bold' dir='ltr'>
-            E£ {subtotal.toFixed(2)}
+            E£ {grossSubtotal.toFixed(2)}
           </strong>
         </div>
 
-        {/* Quick Discount Toggle */}
-        <div className='flex justify-between items-center text-xs text-[#687168] dark:text-neutral-400'>
-          <button
-            type='button'
-            onClick={() => setShowDiscountInput(!showDiscountInput)}
-            className='text-[#7a827b] dark:text-neutral-400 hover:text-[#101410] dark:hover:text-white flex items-center gap-1 text-[11px] font-bold cursor-pointer'
-          >
-            <Percent className='size-3' />
-            <span>
-              {discountPercent > 0
-                ? isAr
-                  ? `خصم (${discountPercent}%)`
-                  : `Discount (${discountPercent}%)`
-                : isAr
-                  ? 'إضافة خصم'
-                  : 'Add Discount'}
+        {/* Dashboard Offers Discount (Per-Item Total — Applied BEFORE Tax) */}
+        {discountTotal > 0 && (
+          <div className='flex justify-between items-center text-xs text-[#059624] dark:text-[#3EEA85] font-bold'>
+            <span className='flex items-center gap-1'>
+              <BadgePercent className='size-3.5' />
+              <span>{isAr ? 'خصومات العروض:' : 'Offers Discount:'}</span>
             </span>
-          </button>
-          {discountPercent > 0 && (
-            <span className='font-mono text-rose-600 dark:text-rose-400 font-bold' dir='ltr'>
-              - E£ {discountAmount.toFixed(2)}
+            <span className='font-mono font-extrabold' dir='ltr'>
+              - E£ {discountTotal.toFixed(2)}
             </span>
-          )}
-        </div>
-
-        {showDiscountInput && (
-          <div className='flex items-center gap-1.5 pt-1'>
-            {[5, 10, 15, 20].map((pct) => (
-              <button
-                key={pct}
-                type='button'
-                onClick={() => {
-                  onDiscountChange(discountPercent === pct ? 0 : pct)
-                }}
-                className={`flex-1 py-1 rounded-[7px] text-[10px] font-bold border transition-all cursor-pointer ${
-                  discountPercent === pct
-                    ? 'bg-[#101410] text-white border-[#101410] dark:bg-white dark:text-black dark:border-white'
-                    : 'bg-[#f0f3f0] dark:bg-[#282A2C] text-[#59635a] dark:text-neutral-300 border-transparent hover:bg-[#e4e9e4] dark:hover:bg-[#262c27]'
-                }`}
-              >
-                {pct}%
-              </button>
-            ))}
           </div>
         )}
 
-        <div className='flex justify-between items-center text-xs text-[#687168] dark:text-neutral-400'>
-          <span>
-            {isAr
-              ? `ضريبة القيمة المضافة (${(vatRate * 100).toFixed(0)}%):`
-              : `VAT (${(vatRate * 100).toFixed(0)}%):`}
-          </span>
-          <strong className='font-mono text-[#101410] dark:text-neutral-100 font-bold' dir='ltr'>
-            E£ {taxAmount.toFixed(2)}
-          </strong>
-        </div>
+        {/* Net Subtotal before Tax/Fees (shown clearly when both discount & fees exist) */}
+        {discountTotal > 0 && feeBreakdowns.length > 0 && (
+          <div className='flex justify-between items-center text-xs text-[#687168] dark:text-neutral-400 pt-0.5'>
+            <span>{isAr ? 'الصافي قبل الضريبة:' : 'Net before Tax/Fees:'}</span>
+            <strong className='font-mono text-[#101410] dark:text-neutral-100 font-bold' dir='ltr'>
+              E£ {netSubtotal.toFixed(2)}
+            </strong>
+          </div>
+        )}
+
+        {/* Active Dashboard Fees & Taxes (Applied AT THE END on Net Total) */}
+        {feeBreakdowns.map((fee) => (
+          <div
+            key={fee.id}
+            className='flex justify-between items-center text-xs text-[#687168] dark:text-neutral-400'
+          >
+            <span>
+              {fee.name} ({fee.type === 'PERCENTAGE' ? `${fee.value}%` : `E£ ${fee.value}`}):
+            </span>
+            <strong className='font-mono text-[#101410] dark:text-neutral-100 font-bold' dir='ltr'>
+              E£ {fee.amount.toFixed(2)}
+            </strong>
+          </div>
+        ))}
 
         {/* Total Row */}
         <div className='flex justify-between items-center text-lg font-black text-[#101410] dark:text-white pt-2 border-t border-[#f0f2f0] dark:border-neutral-800/80'>
