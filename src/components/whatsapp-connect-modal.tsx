@@ -1,9 +1,9 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   MessageCircle,
   QrCode,
   CheckCircle2,
-  Loader2,
   Unplug,
   RefreshCw,
   Send,
@@ -130,8 +130,8 @@ export function WhatsAppConnectModal({
         merchantId,
         phone: testPhone.trim(),
         message: isAr
-          ? `رسالة تجريبية من نظام ${merchantName || 'Green Scan POS'} ✓\nالربط المباشر بواتساب يعمل بنجاح!`
-          : `Test message from ${merchantName || 'Green Scan POS'} ✓\nDirect WhatsApp integration is working!`,
+          ? `رسالة تجريبية من نظام ${merchantName || 'Green POS'} ✓\nالربط المباشر بواتساب يعمل بنجاح!`
+          : `Test message from ${merchantName || 'Green POS'} ✓\nDirect WhatsApp integration is working!`,
       })
       toast.success(isAr ? 'تم إرسال الرسالة التجريبية بنجاح ✓' : 'Test message sent ✓')
       setTestPhone('')
@@ -221,7 +221,7 @@ export function WhatsAppConnectModal({
                     className='h-9 px-3 rounded-xl bg-[#101410] dark:bg-white text-white dark:text-black hover:bg-black dark:hover:bg-neutral-200 text-xs font-bold gap-1.5 cursor-pointer shrink-0'
                   >
                     {isSendingTest ? (
-                      <Loader2 className='size-3.5 animate-spin' />
+                      <BrandLoader className='size-4' />
                     ) : (
                       <Send className='size-3.5' />
                     )}
@@ -268,7 +268,7 @@ export function WhatsAppConnectModal({
             </div>
           ) : snapshot.status === 'connecting' ? (
             <div className='py-10 flex flex-col items-center gap-3 text-center'>
-              <Loader2 className='size-10 animate-spin text-[#101410] dark:text-white' />
+              <BrandLoader className='size-12' ring />
               <p className='text-xs font-bold'>
                 {isAr ? 'جاري الاتصال بسيرفر واتساب وتجهيز الـ QR...' : 'Connecting to WhatsApp & generating QR...'}
               </p>
@@ -299,7 +299,7 @@ export function WhatsAppConnectModal({
                 onClick={handleConnect}
                 className='h-11 px-6 rounded-xl bg-[#101410] dark:bg-white text-white dark:text-black hover:bg-black dark:hover:bg-neutral-200 font-black text-xs gap-2 cursor-pointer'
               >
-                {isBusy ? <Loader2 className='size-4 animate-spin' /> : <QrCode className='size-4' />}
+                {isBusy ? <BrandLoader className='size-4' /> : <QrCode className='size-4' />}
                 <span>{isAr ? 'إظهار QR وربط واتساب الآن' : 'Show QR & Connect WhatsApp'}</span>
               </Button>
             </div>

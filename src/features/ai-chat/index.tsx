@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Sparkles,
   ArrowUp,
@@ -18,7 +19,6 @@ import {
   QrCode,
   Settings2,
   Database,
-  Loader2,
   Save,
 } from 'lucide-react'
 import { ProfileDropdown } from '@/components/profile-dropdown'
@@ -854,7 +854,7 @@ export function AIChatView() {
                   dir={isAr ? 'rtl' : 'ltr'}
                   className='rounded-2xl rounded-tl-sm bg-white dark:bg-[#1E1F20] border border-border/80 dark:border-neutral-800 px-4 py-3 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-300 shadow-xs'
                 >
-                  <Loader2 className='size-3.5 animate-spin text-[#00d632] shrink-0' />
+                  <BrandLoader className='size-4 shrink-0' />
                   <span>
                     {isAr
                       ? 'جاري قراءة بيانات السيستم والرد على سؤالك...'
@@ -1059,7 +1059,7 @@ export function AIChatView() {
                 disabled={isSavingConfig}
                 className='rounded-xl bg-foreground text-background hover:opacity-90 font-bold gap-1.5 cursor-pointer'
               >
-                {isSavingConfig ? <Loader2 className='size-3.5 animate-spin' /> : <Save className='size-3.5' />}
+                {isSavingConfig ? <BrandLoader className='size-4' /> : <Save className='size-3.5' />}
                 <span>حفظ الإعدادات</span>
               </Button>
             </div>

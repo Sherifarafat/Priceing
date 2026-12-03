@@ -37,7 +37,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
     setIsSubmitting(true)
     setTimeout(() => {
       setIsSubmitting(false)
-      toast.success('Thank you for your feedback! It helps us improve Priceing.')
+      toast.success('Thank you for your feedback! It helps us improve Green POS.')
       setFeedbackText('')
       onOpenChange(false)
     }, 400)
@@ -54,7 +54,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
             <div>
               <DialogTitle className='text-lg font-bold text-foreground'>Share Your Feedback</DialogTitle>
               <DialogDescription className='text-xs text-muted-foreground'>
-                Help us make Priceing better. Tell us what you like or what needs improvement.
+                Help us make Green POS better. Tell us what you like or what needs improvement.
               </DialogDescription>
             </div>
           </div>

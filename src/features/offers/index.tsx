@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Plus,
   Search,
@@ -9,7 +10,6 @@ import {
   Trash2,
   Package,
   ArrowRight,
-  Loader2,
   XCircle,
   Eye,
   Check,
@@ -909,7 +909,7 @@ export function OffersView() {
                 disabled={isSaving}
                 className='gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer'
               >
-                {isSaving && <Loader2 className='size-3.5 animate-spin' />}
+                {isSaving && <BrandLoader className='size-4' />}
                 <span>
                   {editingOffer ? t('حفظ التعديلات', 'Save Changes') : t('إنشاء العرض', 'Create Offer')}
                 </span>

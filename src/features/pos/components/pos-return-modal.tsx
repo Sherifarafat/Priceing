@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   RotateCcw,
   Search,
@@ -7,7 +8,6 @@ import {
   CheckCircle2,
   Minus,
   Plus,
-  Loader2,
   ArrowLeft,
   PackageCheck,
   Lock,
@@ -481,7 +481,7 @@ export function PosReturnModal({
                 onClick={() => verifyManagerPin(managerPin)}
                 className='flex-[2] h-10 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-black text-xs gap-1.5 cursor-pointer'
               >
-                {isVerifyingPin && <Loader2 className='size-3.5 animate-spin' />}
+                {isVerifyingPin && <BrandLoader className='size-4' />}
                 <span>{t('فتح المرتجعات', 'Unlock Returns')}</span>
               </Button>
             </div>
@@ -557,7 +557,7 @@ export function PosReturnModal({
             <div className='flex-1 min-h-0 overflow-y-auto rounded-xl border border-border/80 divide-y divide-border/50'>
               {isLoadingList ? (
                 <div className='py-14 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground'>
-                  <Loader2 className='size-5 animate-spin' />
+                  <BrandLoader className='size-8' ring />
                   <span>{t('جاري تحميل الفواتير...', 'Loading invoices...')}</span>
                 </div>
               ) : filteredInvoices.length === 0 ? (
@@ -817,7 +817,7 @@ export function PosReturnModal({
                   className='flex-[2] h-10 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-black gap-2 cursor-pointer'
                 >
                   {isSubmitting ? (
-                    <Loader2 className='size-4 animate-spin' />
+                    <BrandLoader className='size-4' />
                   ) : (
                     <RotateCcw className='size-4' />
                   )}

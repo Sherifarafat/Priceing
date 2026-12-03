@@ -16,6 +16,7 @@ import {
   Leaf,
   Download,
 } from 'lucide-react'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 
 interface LoginEcosystemShowcaseProps {
   isAr: boolean
@@ -334,9 +335,7 @@ export function LoginEcosystemShowcase({ isAr }: LoginEcosystemShowcaseProps) {
           >
             <div className='flex items-center justify-between'>
               <div className='flex items-center gap-2'>
-                <div className='size-6 rounded-full bg-[#00D632] text-[#061006] flex items-center justify-center font-black text-[9px]'>
-                  GS
-                </div>
+                <BrandLogoMark className='size-6 shrink-0' />
                 <span className='text-[11px] font-bold text-white/90'>
                   {isAr ? 'سكانر العميل الحي' : 'Live Customer Scan'}
                 </span>

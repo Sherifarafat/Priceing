@@ -1,9 +1,9 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   MessageCircle,
   QrCode,
   CheckCircle2,
-  Loader2,
   Unplug,
   RefreshCw,
   Send,
@@ -135,8 +135,8 @@ export function InvoiceWhatsAppSettings() {
       const msg =
         testMessage.trim() ||
         t(
-          `رسالة تجريبية من نظام ${activeMerchant?.name || 'Green Scan'} ✓\nإرسال الفواتير PDF عبر واتساب يعمل بنجاح!`,
-          `Test message from ${activeMerchant?.name || 'Green Scan'} ✓\nDirect WhatsApp PDF invoicing is active!`
+          `رسالة تجريبية من نظام ${activeMerchant?.name || 'Green POS'} ✓\nإرسال الفواتير PDF عبر واتساب يعمل بنجاح!`,
+          `Test message from ${activeMerchant?.name || 'Green POS'} ✓\nDirect WhatsApp PDF invoicing is active!`
         )
       const res = await api.whatsapp.send({
         merchantId: activeMerchantId,
@@ -303,7 +303,7 @@ export function InvoiceWhatsAppSettings() {
                   onClick={handleDisconnect}
                   className='h-8 gap-1.5 text-xs font-semibold cursor-pointer'
                 >
-                  {isBusy ? <Loader2 className='size-3.5 animate-spin' /> : <Unplug className='size-3.5' />}
+                  {isBusy ? <BrandLoader className='size-4' /> : <Unplug className='size-3.5' />}
                   <span>{t('فصل الاتصال', 'Disconnect')}</span>
                 </Button>
               )}
@@ -381,7 +381,7 @@ export function InvoiceWhatsAppSettings() {
               </div>
             ) : snapshot.status === 'connecting' ? (
               <div className='py-14 flex flex-col items-center gap-3 text-center'>
-                <Loader2 className='size-9 animate-spin text-foreground' />
+                <BrandLoader className='size-11' ring />
                 <p className='text-xs font-semibold text-muted-foreground'>
                   {t('جاري الاتصال وتجهيز كود الـ QR...', 'Connecting & generating QR code...')}
                 </p>
@@ -414,7 +414,7 @@ export function InvoiceWhatsAppSettings() {
                   onClick={handleConnect}
                   className='h-10 px-5 gap-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold cursor-pointer'
                 >
-                  {isBusy ? <Loader2 className='size-4 animate-spin' /> : <QrCode className='size-4' />}
+                  {isBusy ? <BrandLoader className='size-4' /> : <QrCode className='size-4' />}
                   <span>{t('إظهار QR وربط واتساب', 'Generate QR & Connect')}</span>
                 </Button>
               </div>
@@ -477,7 +477,7 @@ export function InvoiceWhatsAppSettings() {
                 className='w-full h-9 rounded-lg gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-bold cursor-pointer'
               >
                 {isSendingTest ? (
-                  <Loader2 className='size-3.5 animate-spin' />
+                  <BrandLoader className='size-4' />
                 ) : (
                   <Send className='size-3.5' />
                 )}

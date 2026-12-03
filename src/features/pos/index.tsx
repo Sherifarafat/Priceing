@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { ShoppingBag, ChevronUp, Loader2, ShieldAlert, RefreshCw } from 'lucide-react'
+import { ShoppingBag, ChevronUp, ShieldAlert, RefreshCw } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Sheet,
   SheetContent,
@@ -985,9 +986,7 @@ export function POSTerminalView() {
         dir={dir}
         className='min-h-[100dvh] w-full bg-[#f5f7f5] dark:bg-[#131314] text-[#101410] dark:text-neutral-100 flex flex-col items-center justify-center p-6 select-none font-sans gap-4'
       >
-        <div className='size-16 rounded-2xl bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 shadow-sm flex items-center justify-center'>
-          <Loader2 className='size-8 animate-spin text-[#00d632]' />
-        </div>
+        <BrandLoader className='size-16 drop-shadow-md' ring />
         <div className='text-center space-y-1'>
           <h1 className='text-lg font-black tracking-tight'>
             {isAr ? 'جاري تحميل نقطة البيع...' : 'Loading POS Terminal...'}

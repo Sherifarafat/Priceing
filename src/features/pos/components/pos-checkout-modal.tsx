@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Banknote,
   CreditCard,
@@ -12,7 +13,6 @@ import {
   Check,
   MessageCircle,
   Send,
-  Loader2,
   Hash,
   Gift,
   Split,
@@ -1159,7 +1159,7 @@ export function PosCheckoutModal({
                         </span>
                         {isLookingUpClient ? (
                           <span className='inline-flex items-center gap-1 text-[10px] font-semibold text-[#7a827b] dark:text-neutral-400'>
-                            <Loader2 className='size-3 animate-spin' />
+                            <BrandLoader className='size-3.5' />
                             {isAr ? 'جاري البحث عن الاسم...' : 'Looking up name...'}
                           </span>
                         ) : clientLookupSource ? (
@@ -1460,7 +1460,7 @@ export function PosCheckoutModal({
                           className='h-9 px-4 rounded-xl bg-[#101410] dark:bg-white hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-black font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-2xs disabled:opacity-50 shrink-0'
                         >
                           {isSendingWa ? (
-                            <Loader2 className='size-3.5 animate-spin' />
+                            <BrandLoader className='size-4' />
                           ) : waSentTo ? (
                             <Check className='size-3.5' />
                           ) : (

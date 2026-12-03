@@ -8,9 +8,9 @@ import {
   Sun,
   Moon,
   MapPin,
-  Loader2,
   Users,
 } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { Button } from '@/components/ui/button'
 import { useDirection } from '@/context/direction-provider'
 import { useTheme } from '@/context/theme-provider'
@@ -318,7 +318,7 @@ export function PosPinScreen({
                 <p className='text-xs text-[#7a827b] dark:text-neutral-400 mt-0.5 flex items-center gap-1.5'>
                   {isVerifying ? (
                     <>
-                      <Loader2 className='size-3.5 animate-spin text-[#00d632]' />
+                      <BrandLoader className='size-4' />
                       <span>{isAr ? 'جاري التحقق من الرمز السري...' : 'Verifying PIN...'}</span>
                     </>
                   ) : (

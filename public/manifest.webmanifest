@@ -1,22 +1,22 @@
 {
-  "name": "Green Scan",
-  "short_name": "Green Scan",
-  "description": "Smart Instant Barcode Price Scanner",
+  "name": "Green POS",
+  "short_name": "Green POS",
+  "description": "Smart Paperless POS & Instant Barcode Scanner",
   "start_url": "/scan",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#00D632",
-  "theme_color": "#00D632",
+  "background_color": "#02F948",
+  "theme_color": "#02F948",
   "icons": [
     {
-      "src": "/images/icon-192.png",
+      "src": "/images/icon-192.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/images/icon-512.png",
+      "src": "/images/icon-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

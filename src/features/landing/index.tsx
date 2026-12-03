@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useDirection } from '@/context/direction-provider'
 import { setCookie } from '@/lib/cookies'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 import { PaperlessReceiptSection } from './components/paperless-receipt-section'
 import { ShoppingJourneyFilm } from './components/shopping-journey-film'
 import { TabletPosShowcase } from './components/tablet-pos-showcase'
@@ -193,7 +194,7 @@ const copy = {
     stores: {
       eyebrow: 'Designed for modern retail',
       title: 'Made for supermarkets, cosmetics, and fashion.',
-      sub: 'Whether you display groceries, luxury skincare, or seasonal collections, Green Scan keeps your shelves spotless and your checkout 100% paperless.',
+      sub: 'Whether you display groceries, luxury skincare, or seasonal collections, Green POS keeps your shelves spotless and your checkout 100% paperless.',
       cards: [
         {
           image: '/images/landing/scene-green-scan.jpg',
@@ -249,7 +250,7 @@ const copy = {
     pricing: {
       eyebrow: 'Simple pricing',
       title: 'Start free for 30 days.',
-      sub: 'Try the complete Green Scan paperless platform risk-free. No credit card needed — upgrade whenever you’re ready.',
+      sub: 'Try the complete Green POS paperless platform risk-free. No credit card needed — upgrade whenever you’re ready.',
       trialPill: '30-day free trial on every plan',
       monthly: 'Monthly',
       yearly: 'Yearly',
@@ -319,7 +320,7 @@ const copy = {
       pricing: 'Pricing',
       login: 'Log in',
       signup: 'Start Free Demo',
-      rights: '© 2026 Green Scan. All rights reserved.',
+      rights: '© 2026 Green POS. All rights reserved.',
     },
   },
   ar: {
@@ -420,7 +421,7 @@ const copy = {
     pricing: {
       eyebrow: 'باقات اشتراك بسيطة وواضحة',
       title: 'ابدأ مجاناً لمدة 30 يوم.',
-      sub: 'جرّب منظومة Green Scan الكاملة بدون ورق في متجرك بدون بطاقة بنكية — واختار الباقة المناسبة وقت ما تحب.',
+      sub: 'جرّب منظومة Green POS الكاملة بدون ورق في متجرك بدون بطاقة بنكية — واختار الباقة المناسبة وقت ما تحب.',
       trialPill: 'تجربة مجانية 30 يوم على كل الباقات',
       monthly: 'شهري',
       yearly: 'سنوي',
@@ -490,7 +491,7 @@ const copy = {
       pricing: 'الأسعار',
       login: 'تسجيل الدخول',
       signup: 'ابدأ تجربة ديمو مجانية',
-      rights: '© 2026 Green Scan. جميع الحقوق محفوظة.',
+      rights: '© 2026 Green POS. جميع الحقوق محفوظة.',
     },
   },
 } as const
@@ -550,19 +551,11 @@ export function GreenScanLandingPage() {
           }`}
       >
         <div className='mx-auto max-w-[1200px] h-18 sm:h-20 px-5 sm:px-8 flex items-center justify-between gap-4'>
-          {/* Telda-inspired Minimalist Brand Mark */}
+          {/* Minimalist Brand Mark */}
           <a href='#top' className='flex items-center gap-2.5 group shrink-0'>
-            <div className='relative size-9 rounded-[12px] bg-[#111111] flex items-center justify-center transition-transform duration-200 group-hover:scale-105'>
-              <div className='relative size-4'>
-                <span className='absolute top-0 left-0 w-1.5 h-1.5 border-t-[1.8px] border-l-[1.8px] border-[#00D632] rounded-tl-[2px]' />
-                <span className='absolute top-0 right-0 w-1.5 h-1.5 border-t-[1.8px] border-r-[1.8px] border-[#00D632] rounded-tr-[2px]' />
-                <span className='absolute bottom-0 left-0 w-1.5 h-1.5 border-b-[1.8px] border-l-[1.8px] border-[#00D632] rounded-bl-[2px]' />
-                <span className='absolute bottom-0 right-0 w-1.5 h-1.5 border-b-[1.8px] border-r-[1.8px] border-[#00D632] rounded-br-[2px]' />
-                <span className='absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.8px] rounded-full bg-[#00D632]' />
-              </div>
-            </div>
+            <BrandLogoMark className='size-9 transition-transform duration-200 group-hover:scale-105' />
             <span className='text-[19px] font-extrabold tracking-tight text-[#111111]'>
-              green scan<span className='text-[#00D632]'>.</span>
+              Green POS<span className='text-[#02F948]'>.</span>
             </span>
           </a>
 
@@ -1005,9 +998,12 @@ export function GreenScanLandingPage() {
       <footer className='bg-white border-t border-neutral-200/80 py-12'>
         <div className='mx-auto max-w-[1200px] px-5 sm:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6'>
           <div className='space-y-1.5'>
-            <span className='text-lg font-extrabold tracking-tight text-[#111111]'>
-              green scan<span className='text-[#00D632]'>.</span>
-            </span>
+            <div className='flex items-center gap-2'>
+              <BrandLogoMark className='size-7 shrink-0' />
+              <span className='text-lg font-extrabold tracking-tight text-[#111111]'>
+                Green POS<span className='text-[#02F948]'>.</span>
+              </span>
+            </div>
             <p className='text-xs text-neutral-500 max-w-sm'>{t.footer.tagline}</p>
           </div>
 

@@ -7,7 +7,8 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { useAuth, UserButton } from '@clerk/react'
-import { ExternalLink, Loader2 } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { ClerkLogo } from '@/assets/clerk-logo'
 import { Button } from '@/components/ui/button'
 import { ConfigDrawer } from '@/components/config-drawer'
@@ -36,7 +37,7 @@ function UserManagement() {
   if (!isLoaded) {
     return (
       <div className='flex h-svh items-center justify-center'>
-        <Loader2 className='size-8 animate-spin' />
+        <BrandLoader className='size-12' ring />
       </div>
     )
   }

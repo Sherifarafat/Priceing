@@ -1,6 +1,8 @@
 import * as React from 'react'
-import { Download, Loader2, CheckCircle2, Clock } from 'lucide-react'
+import { Download, CheckCircle2, Clock } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { Button } from '@/components/ui/button'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 import { CustomizedInvoiceView } from '@/features/invoices/components/customized-invoice-view'
 import { useSaaSStore } from '@/lib/saas-store'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
@@ -268,21 +270,12 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
               introPhase === 'exit' ? 'opacity-0 scale-90 -translate-y-4' : 'opacity-100 scale-100'
             }`}
           >
-            {/* Dark Squircle Viewfinder Emblem */}
+            {/* Brand Logo Emblem */}
             <div
-              className='relative size-24 rounded-[28px] bg-[#061006] shadow-[0_20px_50px_rgba(6,16,6,0.35)] flex items-center justify-center overflow-hidden mb-5'
+              className='relative size-24 rounded-[26px] bg-[#061006] p-1.5 shadow-[0_20px_50px_rgba(6,16,6,0.35)] flex items-center justify-center overflow-hidden mb-5'
               style={{ animation: 'receiptBadgePop 0.6s cubic-bezier(0.22,1,0.36,1) forwards' }}
             >
-              <div className='relative size-12'>
-                <span className='absolute top-0 left-0 w-3.5 h-3.5 border-t-[3px] border-l-[3px] border-[#00d632] rounded-tl-md' />
-                <span className='absolute top-0 right-0 w-3.5 h-3.5 border-t-[3px] border-r-[3px] border-[#00d632] rounded-tr-md' />
-                <span className='absolute bottom-0 left-0 w-3.5 h-3.5 border-b-[3px] border-l-[3px] border-[#00d632] rounded-bl-md' />
-                <span className='absolute bottom-0 right-0 w-3.5 h-3.5 border-b-[3px] border-r-[3px] border-[#00d632] rounded-br-md' />
-                <div
-                  className='absolute inset-x-0.5 h-[3px] rounded-full bg-[#00d632] shadow-[0_0_12px_#00d632]'
-                  style={{ animation: 'receiptLaserSweep 1.1s ease-in-out infinite' }}
-                />
-              </div>
+              <BrandLogoMark className='size-full' />
             </div>
 
             {/* Brand Title */}
@@ -291,7 +284,7 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
               style={{ animation: 'receiptFadeUp 0.5s cubic-bezier(0.22,1,0.36,1) 0.15s both' }}
             >
               <h1 className='text-3xl font-black tracking-tight text-[#061006]'>
-                Green Scan
+                Green POS
               </h1>
               <p className='text-xs font-extrabold tracking-wide text-[#061006]/75'>
                 فاتورتك الرقمية الذكية
@@ -372,7 +365,7 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
               className='rounded-full bg-[#00d632] hover:brightness-95 text-[#061006] px-6 h-10 text-xs font-black gap-2 shadow-sm cursor-pointer print:hidden'
             >
               {isDownloading ? (
-                <Loader2 className='size-4 animate-spin' />
+                <BrandLoader className='size-4' inverted />
               ) : (
                 <Download className='size-4' />
               )}
@@ -401,7 +394,7 @@ export function ReceiptPublicView({ invoiceId }: ReceiptPublicViewProps) {
 
       {/* ── Footer ── */}
       <footer className='w-full max-w-2xl text-center text-xs text-[#7a827b] pt-6 flex items-center justify-between border-t border-[#e8ece8] mt-6 print:hidden'>
-        <span>GREEN SCAN POS • Paperless Smart Terminal</span>
+        <span>GREEN POS • Paperless Smart Terminal</span>
         <span>فاتورة إلكترونية معتمدة</span>
       </footer>
     </div>

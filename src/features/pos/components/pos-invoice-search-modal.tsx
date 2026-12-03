@@ -1,11 +1,11 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   FileSearch,
   Search,
   Printer,
   Gift,
   Receipt,
-  Loader2,
   X,
   RefreshCw,
 } from 'lucide-react'
@@ -205,7 +205,7 @@ export function PosInvoiceSearchModal({
           <div className='overflow-y-auto space-y-2 pe-1'>
             {isLoading && invoices.length === 0 ? (
               <div className='py-16 flex flex-col items-center justify-center text-[#7a827b] dark:text-neutral-400 gap-2'>
-                <Loader2 className='size-6 animate-spin' />
+                <BrandLoader className='size-10' ring />
                 <span className='text-xs font-bold'>{isAr ? 'جاري تحميل الفواتير...' : 'Loading invoices...'}</span>
               </div>
             ) : filtered.length === 0 ? (

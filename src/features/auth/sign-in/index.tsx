@@ -9,9 +9,9 @@ import {
   User,
   Eye,
   EyeOff,
-  Loader2,
   ArrowRight,
 } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSaaSStore } from '@/lib/saas-store'
@@ -31,7 +31,6 @@ import { ThemeSwitch } from '@/components/theme-switch'
 import { LanguageSwitch } from '@/components/language-switch'
 import { GreenScanLogo } from '@/components/green-scan-logo'
 import { useDirection } from '@/context/direction-provider'
-import { LoginEcosystemShowcase } from './components/login-ecosystem-showcase'
 
 const APPLE_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Arabic", "Plus Jakarta Sans", "Readex Pro", system-ui, sans-serif'
@@ -255,11 +254,10 @@ export function SignIn() {
         </div>
       </div>
 
-      {/* Main Split Card (Green Scan Identity) */}
-      <div className='w-full max-w-5xl bg-card border border-border/70 rounded-[2.25rem] shadow-[0_24px_70px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_70px_rgba(0,0,0,0.5)] p-5 sm:p-7 lg:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10 items-stretch relative z-10 mt-10 sm:mt-0'>
-        {/* ── LEFT COLUMN: Login Form ── */}
-        <div className='w-full max-w-sm mx-auto flex flex-col justify-center py-4'>
-          {/* Green Scan Emblem */}
+      {/* Centered Single-Column Login Card */}
+      <div className='w-full max-w-[580px] bg-card border border-border/70 rounded-[2.25rem] shadow-[0_24px_70px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_70px_rgba(0,0,0,0.5)] p-7 sm:p-10 relative z-10 mt-10 sm:mt-0'>
+        <div className='w-full max-w-sm mx-auto flex flex-col justify-center py-2'>
+          {/* Green POS Emblem */}
           <div className='mb-5 flex justify-center'>
             <Link to='/' className='transition-transform hover:scale-105'>
               <GreenScanLogo size='lg' showText={false} />
@@ -270,7 +268,7 @@ export function SignIn() {
             {t.title}
           </h1>
           <p className='text-xs sm:text-[13px] text-muted-foreground text-center mt-2 max-w-xs mx-auto leading-relaxed'>
-            {t.subPrefix} <span className='font-bold text-foreground'>Green Scan</span> {t.subSuffix}
+            {t.subPrefix} <span className='font-bold text-foreground'>Green POS</span> {t.subSuffix}
           </p>
 
           <Form {...form}>
@@ -351,7 +349,7 @@ export function SignIn() {
                 className='w-full h-12 rounded-full font-bold text-sm bg-[#061006] hover:bg-black text-white dark:bg-[#00D632] dark:hover:bg-[#19e848] dark:text-[#061006] shadow-lg active:scale-[0.99] transition-all gap-2 mt-2 cursor-pointer'
               >
                 {isLoading ? (
-                  <Loader2 className='size-4 animate-spin' />
+                  <BrandLoader className='size-5' />
                 ) : (
                   <>
                     <span>{t.submit}</span>
@@ -388,9 +386,6 @@ export function SignIn() {
             </form>
           </Form>
         </div>
-
-        {/* ── RIGHT COLUMN: Interactive Multi-Feature Green Scan Ecosystem Showcase ── */}
-        <LoginEcosystemShowcase isAr={isAr} />
       </div>
     </div>
   )

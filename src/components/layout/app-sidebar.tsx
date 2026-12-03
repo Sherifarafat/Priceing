@@ -11,13 +11,14 @@ import { getSaaSSidebarNav } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { SidebarBottomNav } from './sidebar-bottom-nav'
 import { FeedbackDialog } from '@/components/feedback-dialog'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 import { useSaaSStore } from '@/lib/saas-store'
 import { useLang } from '@/lib/i18n'
 
 export function AppSidebar() {
   const { collapsible, variant } = useLayout()
   const { currentUser, merchants } = useSaaSStore()
-  const { lang, isAr, t } = useLang()
+  const { lang, t } = useLang()
 
   const [isFeedbackOpen, setIsFeedbackOpen] = React.useState(false)
 
@@ -28,7 +29,8 @@ export function AppSidebar() {
 
   return (
     <>
-      <Sidebar side={isAr ? 'right' : 'left'} collapsible={collapsible} variant={variant}>
+      {/* Sidebar uses CSS logical `inset-s-0` for default side='left', so it sits on Left in LTR and Right in RTL automatically */}
+      <Sidebar collapsible={collapsible} variant={variant}>
         <SidebarHeader className='px-3.5 py-2.5 pb-2 space-y-2'>
           <div className='flex items-center gap-2.5 px-1 py-0.5'>
             {isMerchantUser ? (
@@ -55,12 +57,10 @@ export function AppSidebar() {
               </>
             ) : (
               <>
-                <div className='size-9 rounded-full bg-white text-black border-2 border-[#3EEA85] flex items-center justify-center font-black text-base leading-none shadow-xs shrink-0'>
-                  G
-                </div>
+                <BrandLogoMark className='size-9 shrink-0 drop-shadow-xs' />
                 <div className='flex flex-col leading-none group-data-[collapsible=icon]:hidden'>
                   <span className='font-black text-lg tracking-tight text-foreground'>
-                    Green<span className='text-[#3EEA85]'>.</span>
+                    Green <span className='text-[#02F948]'>POS</span>
                   </span>
                   <span className='text-[9px] font-extrabold tracking-wider uppercase text-neutral-400 mt-0.5'>
                     Business

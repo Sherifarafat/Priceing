@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -6,7 +7,6 @@ import { useNavigate } from '@tanstack/react-router'
 import {
   ArrowRight,
   Clock,
-  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -411,7 +411,7 @@ export function SignUpForm({
           >
             {isLoading ? (
               <>
-                <Loader2 className='size-4 animate-spin' />
+                <BrandLoader className='size-5' />
                 <span>{t.submitting}</span>
               </>
             ) : (

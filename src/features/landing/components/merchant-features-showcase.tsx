@@ -275,8 +275,8 @@ export function MerchantFeaturesShowcase({ isRtl }: MerchantFeaturesShowcaseProp
             </h2>
             <p className='text-sm sm:text-base text-neutral-500 leading-relaxed'>
               {isRtl
-                ? 'مش مجرد سكانر أسعار — Green Scan بيجمعلك نقطة البيع أوفلاين، فواتير الـ NFC وواتساب، المخزون، العروض، العملاء، الفروع، والذكاء الاصطناعي في مكان واحد.'
-                : 'Far beyond barcode price checking — Green Scan unifies offline POS, NFC & WhatsApp paperless receipts, inventory, offers, CRM, branches, and AI analytics.'}
+                ? 'مش مجرد سكانر أسعار — Green POS بيجمعلك نقطة البيع أوفلاين، فواتير الـ NFC وواتساب، المخزون، العروض، العملاء، الفروع، والذكاء الاصطناعي في مكان واحد.'
+                : 'Far beyond barcode price checking — Green POS unifies offline POS, NFC & WhatsApp paperless receipts, inventory, offers, CRM, branches, and AI analytics.'}
             </p>
           </div>
 

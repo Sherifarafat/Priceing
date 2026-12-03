@@ -89,3 +89,51 @@
     height: 0;
   }
 }
+
+/* Brand Logo Loader Animations (Green POS) */
+@keyframes brandLogoPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes brandArrowLaunch {
+  0% {
+    transform: translate(0px, 0px);
+    opacity: 1;
+  }
+  38% {
+    transform: translate(290px, -290px);
+    opacity: 1;
+  }
+  42% {
+    transform: translate(310px, -310px);
+    opacity: 0;
+  }
+  46% {
+    transform: translate(-310px, 310px);
+    opacity: 0;
+  }
+  50% {
+    transform: translate(-270px, 270px);
+    opacity: 1;
+  }
+  90%, 100% {
+    transform: translate(0px, 0px);
+    opacity: 1;
+  }
+}
+
+@keyframes brandRingExpand {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}

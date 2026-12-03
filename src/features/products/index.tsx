@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Plus,
   Search,
@@ -16,7 +17,6 @@ import {
   TrendingUp,
   TrendingDown,
   ArrowRight,
-  Loader2,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -1679,7 +1679,7 @@ export function ProductsView() {
                 disabled={!isBulkValueValid || bulkTargetProducts.length === 0 || isBulkPriceSaving}
                 className='gap-1.5 bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 cursor-pointer'
               >
-                {isBulkPriceSaving && <Loader2 className='size-3.5 animate-spin' />}
+                {isBulkPriceSaving && <BrandLoader className='size-4' />}
                 <span>تطبيق على {bulkTargetProducts.length} منتج</span>
               </Button>
               <Button

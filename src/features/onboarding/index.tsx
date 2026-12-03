@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ArrowRight,
@@ -9,7 +10,6 @@ import {
   GitBranch,
   Home,
   Laptop,
-  Loader2,
   MapPin,
   Minus,
   Phone,
@@ -80,7 +80,7 @@ const copy = {
     previewNoAddress: 'Location not added yet',
     previewDefaultName: 'Your Store Name',
     errNameRequired: 'Please enter your store name.',
-    successToast: (name: string) => `${name} is ready! Welcome to Green Scan.`,
+    successToast: (name: string) => `${name} is ready! Welcome to Green POS.`,
     errGeneric: 'Could not complete store setup. Please try again.',
   },
   ar: {
@@ -112,7 +112,7 @@ const copy = {
     previewNoAddress: 'لم يتم إضافة العنوان بعد',
     previewDefaultName: 'اسم متجرك هنا',
     errNameRequired: 'يرجى إدخال اسم المتجر.',
-    successToast: (name: string) => `تم تجهيز متجر ${name} بنجاح! أهلاً بك في Green Scan.`,
+    successToast: (name: string) => `تم تجهيز متجر ${name} بنجاح! أهلاً بك في Green POS.`,
     errGeneric: 'تعذّر حفظ بيانات المتجر، حاول مرة أخرى.',
   },
 } as const
@@ -428,7 +428,7 @@ export function MerchantOnboarding() {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className='size-4 animate-spin' />
+                <BrandLoader className='size-5' />
                 <span>{t.submitting}</span>
               </>
             ) : (
@@ -519,7 +519,7 @@ export function MerchantOnboarding() {
                     <p className='text-xs font-extrabold truncate'>
                       {storeName.trim() || t.previewDefaultName}
                     </p>
-                    <p className='text-[10px] font-semibold opacity-75'>Green Scan Live</p>
+                    <p className='text-[10px] font-semibold opacity-75'>Green POS Live</p>
                   </div>
                 </div>
                 <div className='size-8 rounded-xl bg-[#061006] text-[#00D632] flex items-center justify-center shrink-0'>

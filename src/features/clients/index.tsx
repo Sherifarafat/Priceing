@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Contact,
   Plus,
@@ -10,7 +11,6 @@ import {
   XCircle,
   Phone,
   Sparkles,
-  Loader2,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
@@ -580,7 +580,7 @@ export function ClientsView() {
                 {isLoading && clients.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className='h-44 text-center text-muted-foreground text-xs'>
-                      <Loader2 className='size-6 animate-spin mx-auto mb-2 opacity-60' />
+                      <BrandLoader className='size-10 mx-auto mb-3' ring />
                       <p>{t('جاري تحميل العملاء...', 'Loading clients...')}</p>
                     </TableCell>
                   </TableRow>
@@ -701,7 +701,7 @@ export function ClientsView() {
                               title={t('جلب الاسم من واتساب تلقائياً', 'Auto-lookup name from WhatsApp')}
                             >
                               {refreshingClientId === client.id ? (
-                                <Loader2 className='size-3.5 animate-spin' />
+                                <BrandLoader className='size-4' />
                               ) : (
                                 <Sparkles className='size-3.5' />
                               )}
@@ -803,7 +803,7 @@ export function ClientsView() {
                     className='h-9 px-3 text-xs gap-1.5 shrink-0 cursor-pointer'
                   >
                     {isLookingUp ? (
-                      <Loader2 className='size-3.5 animate-spin' />
+                      <BrandLoader className='size-4' />
                     ) : (
                       <Sparkles className='size-3.5' />
                     )}
@@ -1029,7 +1029,7 @@ export function ClientsView() {
               >
                 {isBroadcasting ? (
                   <>
-                    <Loader2 className='size-3.5 animate-spin' />
+                    <BrandLoader className='size-4' />
                     <span>{t('جاري الإرسال...', 'Sending...')}</span>
                   </>
                 ) : (

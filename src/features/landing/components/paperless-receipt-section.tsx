@@ -14,6 +14,7 @@ import {
   Sparkles,
   Ban,
 } from 'lucide-react'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 
 interface PaperlessReceiptSectionProps {
   isRtl: boolean
@@ -110,8 +111,8 @@ export function PaperlessReceiptSection({ isRtl }: PaperlessReceiptSectionProps)
 
             <p className='text-sm sm:text-base text-neutral-400 leading-relaxed'>
               {isRtl
-                ? 'انسَ طابعات الإيصالات الحرارية، رولات الورق، والأعطال اليومية. في Green Scan كل فاتورة تخرج رقمية فاخرة بتصميم وهوية متجرك — العميل يستلمها بلمسة NFC أو تصله PDF تلقائياً على واتساب جاهزة للحفظ والمرتجعات.'
-                : 'Forget thermal printers, paper roll refills, and faded receipts. Every Green Scan checkout delivers a branded digital receipt via 1-tap NFC or automatic WhatsApp PDF — ready to download and verify returns anytime.'}
+                ? 'انسَ طابعات الإيصالات الحرارية، رولات الورق، والأعطال اليومية. في Green POS كل فاتورة تخرج رقمية فاخرة بتصميم وهوية متجرك — العميل يستلمها بلمسة NFC أو تصله PDF تلقائياً على واتساب جاهزة للحفظ والمرتجعات.'
+                : 'Forget thermal printers, paper roll refills, and faded receipts. Every Green POS checkout delivers a branded digital receipt via 1-tap NFC or automatic WhatsApp PDF — ready to download and verify returns anytime.'}
             </p>
 
             {/* Interactive 3-Channel Selector Cards */}
@@ -217,12 +218,10 @@ export function PaperlessReceiptSection({ isRtl }: PaperlessReceiptSectionProps)
                   >
                     <div className='flex items-center justify-between border-b border-neutral-100 pb-2.5'>
                       <div className='flex items-center gap-2'>
-                        <div className='size-8 rounded-xl bg-[#111111] text-[#00D632] flex items-center justify-center font-black text-xs'>
-                          GS
-                        </div>
+                        <BrandLogoMark className='size-8 shrink-0' />
                         <div>
                           <p className='text-xs font-black leading-tight'>
-                            {isRtl ? 'متجر جرين سكان' : 'Green Scan Store'}
+                            {isRtl ? 'متجر Green POS' : 'Green POS Store'}
                           </p>
                           <p className='text-[10px] text-neutral-400 font-mono' dir='ltr'>
                             #INV-2026-0084

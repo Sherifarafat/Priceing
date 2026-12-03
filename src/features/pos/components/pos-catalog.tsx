@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Package,
   Briefcase,
@@ -502,20 +503,11 @@ export function PosCatalog({
       {/* ── Cards Grid (Scrollable — built directly from items) ── */}
       <div className='flex-1 min-h-0 overflow-y-auto pe-1 pb-1'>
         {isLoading && products.length === 0 && services.length === 0 ? (
-          <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 pt-2'>
-            {Array.from({ length: 10 }).map((_, i) => (
-              <div
-                key={`pos-skel-${i}`}
-                className='rounded-[16px] bg-white dark:bg-[#1E1F20] border border-[#e8ece8] dark:border-neutral-800 p-2.5 space-y-2.5 animate-pulse'
-              >
-                <div className='aspect-square w-full rounded-[12px] bg-[#f0f3f0] dark:bg-[#282A2C]' />
-                <div className='h-3.5 w-3/4 rounded bg-[#f0f3f0] dark:bg-[#282A2C]' />
-                <div className='flex items-center justify-between'>
-                  <div className='h-4 w-16 rounded bg-[#f0f3f0] dark:bg-[#282A2C]' />
-                  <div className='h-4 w-10 rounded-full bg-[#f0f3f0] dark:bg-[#282A2C]' />
-                </div>
-              </div>
-            ))}
+          <div className='flex flex-col items-center justify-center py-20 gap-4'>
+            <BrandLoader className='size-14' ring />
+            <p className='text-xs font-bold text-[#7a827b] dark:text-neutral-400'>
+              {isAr ? 'جاري تحميل المنتجات...' : 'Loading products...'}
+            </p>
           </div>
         ) : catalogMode === 'SERVICES' ? (
           filteredServices.length === 0 ? (

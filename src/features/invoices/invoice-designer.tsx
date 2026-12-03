@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   Palette,
   Eye,
@@ -15,7 +16,6 @@ import {
   FileText,
   Receipt,
   Printer,
-  Loader2,
   Image as ImageIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -50,7 +50,7 @@ import { toast } from 'sonner'
 
 const COLOR_PRESETS = [
   { name: 'Carbon Black', value: '#09090B' },
-  { name: 'Green Scan', value: '#00A828' },
+  { name: 'Green POS', value: '#00A828' },
   { name: 'Emerald', value: '#059669' },
   { name: 'Slate', value: '#1E293B' },
   { name: 'Ocean', value: '#0284C7' },
@@ -107,7 +107,7 @@ const DESIGN_PRESETS: DesignPreset[] = [
     id: 'emerald-soft',
     nameAr: 'أخضر هادئ',
     nameEn: 'Soft Emerald',
-    descAr: 'ترويسة ناعمة متناسقة مع Green Scan',
+    descAr: 'ترويسة ناعمة متناسقة مع Green POS',
     descEn: 'Subtle tint with emerald accent',
     primaryColor: '#059669',
     layoutStyle: 'MODERN',
@@ -516,7 +516,7 @@ export function InvoiceDesigner() {
               disabled={isSaving}
               className='h-9 px-4 rounded-lg gap-1.5 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-xs'
             >
-              {isSaving ? <Loader2 className='size-3.5 animate-spin' /> : <Save className='size-3.5' />}
+              {isSaving ? <BrandLoader className='size-4' /> : <Save className='size-3.5' />}
               <span>{isSaving ? t('جاري الحفظ...', 'Saving...') : t('حفظ التصميم', 'Save Template')}</span>
             </Button>
           </div>

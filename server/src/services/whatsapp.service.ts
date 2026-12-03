@@ -237,7 +237,7 @@ export async function connectWhatsApp(merchantId: string): Promise<WhatsAppSessi
       auth: state,
       version,
       logger: silentLogger,
-      browser: Browsers.ubuntu('Green Scan POS'),
+      browser: Browsers.ubuntu('Green POS'),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,

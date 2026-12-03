@@ -722,7 +722,7 @@ function buildSystemPrompt(snap: SystemSnapshot): string {
     },
   }
 
-  return `You are Maya AI, a smart, conversational business & POS assistant inside the "Green Scan" store management system.
+  return `You are Maya AI, a smart, conversational business & POS assistant inside the "Green POS" store management system.
 
 STRICT BEHAVIOR RULES:
 1. Reply in the EXACT SAME language and tone as the user (natural Egyptian/Modern Arabic if they write Arabic; English if English).
@@ -1158,7 +1158,7 @@ export async function runAiChat(options: {
         {
           Authorization: `Bearer ${apiKey}`,
           'HTTP-Referer': 'http://localhost:5173',
-          'X-Title': 'Green Scan AI Copilot',
+          'X-Title': 'Green POS AI Copilot',
         },
         modelUsed,
         openAiMessages

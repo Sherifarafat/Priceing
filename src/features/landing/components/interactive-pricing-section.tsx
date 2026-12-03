@@ -349,7 +349,7 @@ export function InteractivePricingSection({ isRtl }: InteractivePricingSectionPr
                     <div className='space-y-1'>
                       <div className='flex items-center justify-between text-[11px]'>
                         <span className='font-bold text-[#111111]'>
-                          {isRtl ? 'Green Scan (بدون ورق 100%)' : 'Green Scan (100% Paperless)'}
+                          {isRtl ? 'Green POS (بدون ورق 100%)' : 'Green POS (100% Paperless)'}
                         </span>
                         <span className='px-2 py-0.5 rounded-full bg-[#00D632]/15 text-[#008f20] font-extrabold'>
                           {isRtl ? `توفير ~${savingsPct}%` : `Save ~${savingsPct}%`}

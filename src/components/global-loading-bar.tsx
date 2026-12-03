@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Loader2 } from 'lucide-react'
 import { useGlobalLoadingStore } from '@/lib/loading-store'
+import { BrandLoader } from '@/components/brand-loader'
 
 export function GlobalLoadingBar() {
   const activeRequests = useGlobalLoadingStore((s) => s.activeRequests)
@@ -42,20 +42,22 @@ export function GlobalLoadingBar() {
         }`}
       >
         <div
-          className='h-full rounded-full bg-gradient-to-r from-transparent via-[#3EEA85] to-[#00d632] shadow-[0_0_12px_rgba(62,234,133,0.85)]'
+          className='h-full rounded-full bg-gradient-to-r from-transparent via-[#02F948] to-[#00d632] shadow-[0_0_12px_rgba(2,249,72,0.85)]'
           style={{
-            animation: visible ? 'globalProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite' : 'none',
+            animation: visible
+              ? 'globalProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite'
+              : 'none',
           }}
         />
       </div>
 
-      {/* Subtle floating saving/syncing badge during mutations (POST / PUT / DELETE) */}
+      {/* Floating Green POS brand loader badge during active mutations (POST / PUT / DELETE) */}
       {activeMutations > 0 && (
         <div
           dir={isAr ? 'rtl' : 'ltr'}
-          className='fixed bottom-4 end-4 z-[9998] pointer-events-none flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#111213]/95 dark:bg-[#1E1F20]/95 text-white border border-[#3EEA85]/35 shadow-xl text-xs font-bold backdrop-blur-sm'
+          className='fixed bottom-4 end-4 z-[9998] pointer-events-none flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#111213]/95 dark:bg-[#1E1F20]/95 text-white border border-[#02F948]/35 shadow-xl text-xs font-bold backdrop-blur-sm'
         >
-          <Loader2 className='size-3.5 animate-spin text-[#3EEA85]' />
+          <BrandLoader className='size-4.5' />
           <span>{isAr ? 'جاري حفظ البيانات...' : 'Saving changes...'}</span>
         </div>
       )}
@@ -64,30 +66,28 @@ export function GlobalLoadingBar() {
 }
 
 /**
- * Reusable pulsing skeleton rows for tables while initial data is loading from Supabase.
+ * Reusable centered Green POS brand loader for tables while initial data loads from Supabase.
  */
 export function TableLoadingRows({
   cols,
-  rows = 5,
 }: {
   cols: number
   rows?: number
 }) {
+  const isAr =
+    typeof document !== 'undefined' &&
+    (document.documentElement.dir === 'rtl' || document.documentElement.lang === 'ar')
+
   return (
-    <>
-      {Array.from({ length: rows }).map((_, rIdx) => (
-        <tr key={`skel-row-${rIdx}`} className='border-b border-border/40'>
-          {Array.from({ length: cols }).map((__, cIdx) => (
-            <td key={`skel-cell-${rIdx}-${cIdx}`} className='p-3.5'>
-              <div
-                className={`h-4 rounded-md bg-muted/70 animate-pulse ${
-                  cIdx === 0 ? 'w-32' : cIdx === cols - 1 ? 'w-16 ms-auto' : 'w-20'
-                }`}
-              />
-            </td>
-          ))}
-        </tr>
-      ))}
-    </>
+    <tr>
+      <td colSpan={cols} className='py-14 px-4 text-center'>
+        <div className='inline-flex flex-col items-center justify-center gap-3'>
+          <BrandLoader className='size-11' ring />
+          <span className='text-xs font-bold text-muted-foreground'>
+            {isAr ? 'جاري تحميل البيانات...' : 'Loading data...'}
+          </span>
+        </div>
+      </td>
+    </tr>
   )
 }

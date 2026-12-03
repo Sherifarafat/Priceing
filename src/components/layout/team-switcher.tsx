@@ -15,6 +15,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useSaaSStore } from '@/lib/saas-store'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 
 export function TeamSwitcher() {
   const { isMobile } = useSidebar()
@@ -80,11 +81,9 @@ export function TeamSwitcher() {
       {/* Brand logo: Green */}
       <div className='flex items-center justify-between px-1 py-1'>
         <div className='flex items-center gap-2'>
-          <div className='size-9 rounded-full bg-white text-black border-2 border-[#3EEA85] flex items-center justify-center font-black text-base leading-none shadow-xs shrink-0'>
-            G
-          </div>
+          <BrandLogoMark className='size-9 shrink-0 drop-shadow-xs' />
           <span className='font-extrabold text-lg tracking-tight text-foreground'>
-            Green<span className='text-[#3EEA85]'>.</span>
+            Green <span className='text-[#02F948]'>POS</span>
           </span>
         </div>
       </div>

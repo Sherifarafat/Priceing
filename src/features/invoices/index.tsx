@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BrandLoader } from '@/components/brand-loader'
 import {
   FileText,
   Plus,
@@ -19,7 +20,6 @@ import {
   ChevronsRight,
   RotateCcw,
   ShieldCheck,
-  Loader2,
   Zap,
   SlidersHorizontal,
   X,
@@ -1768,7 +1768,7 @@ export function InvoicesView() {
                 disabled={isSavingPolicy}
                 className='gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-bold cursor-pointer'
               >
-                {isSavingPolicy && <Loader2 className='size-3.5 animate-spin' />}
+                {isSavingPolicy && <BrandLoader className='size-4' />}
                 <span>{t('حفظ السياسة', 'Save Policy')}</span>
               </Button>
             </DialogFooter>

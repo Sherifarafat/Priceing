@@ -23,10 +23,11 @@ import {
   Volume2,
   VolumeX,
   ArrowLeft,
-  Loader2,
   MousePointerClick,
 } from 'lucide-react'
 import { generateInvoicePdfBase64 } from '@/lib/invoice-pdf'
+import { BrandLogoMark } from '@/components/green-scan-logo'
+import { BrandLoader } from '@/components/brand-loader'
 import type { Invoice } from '@/types/saas'
 
 interface TabletPosShowcaseProps {
@@ -647,8 +648,8 @@ export function TabletPosShowcase({ isRtl }: TabletPosShowcaseProps) {
         invoice: fakeInvoice,
         merchant: {
           id: 'demo-merchant',
-          name: 'Green Scan Demo Store',
-          email: 'demo@greenscan.app',
+          name: 'Green POS Demo Store',
+          email: 'demo@greenpos.app',
           phone: '+201001234567',
           address: isRtl ? 'المعادي، القاهرة' : 'Maadi, Cairo',
           merchantTypeId: 't1',
@@ -841,9 +842,7 @@ export function TabletPosShowcase({ isRtl }: TabletPosShowcaseProps) {
             {screen !== 'pin' && (
               <div className='bg-[#1E1F20] border-b border-neutral-800 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2.5 relative z-10'>
                 <div className='flex items-center gap-2.5 min-w-0'>
-                  <div className='size-8 rounded-xl bg-[#00d632] text-[#061006] flex items-center justify-center font-black text-xs shrink-0 shadow-xs'>
-                    GS
-                  </div>
+                  <BrandLogoMark className='size-8 shrink-0 shadow-xs' />
                   <div className='min-w-0 flex items-center gap-2'>
                     <span className='text-xs font-black text-white truncate'>BIM</span>
                     <span className='px-2 py-0.5 rounded-full bg-[#00d632]/15 border border-[#00d632]/25 text-[#3EEA85] text-[9.5px] font-bold'>
@@ -1606,7 +1605,7 @@ export function TabletPosShowcase({ isRtl }: TabletPosShowcaseProps) {
                     className='w-full py-2.5 rounded-full bg-[#00d632] hover:brightness-95 text-[#061006] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all'
                   >
                     {isDownloadingPdf ? (
-                      <Loader2 className='size-3.5 animate-spin' />
+                      <BrandLoader className='size-4' inverted />
                     ) : (
                       <Download className='size-3.5' />
                     )}

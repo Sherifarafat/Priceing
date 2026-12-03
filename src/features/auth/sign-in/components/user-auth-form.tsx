@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Loader2, LogIn, Shield } from 'lucide-react'
+import { LogIn, Shield } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSaaSStore } from '@/lib/saas-store'
@@ -191,7 +192,7 @@ export function UserAuthForm({
           />
 
           <Button className='mt-2 h-10 font-semibold gap-2' disabled={isLoading}>
-            {isLoading ? <Loader2 className='size-4 animate-spin' /> : <LogIn className='size-4' />}
+            {isLoading ? <BrandLoader className='size-4' /> : <LogIn className='size-4' />}
             Sign In
           </Button>
 

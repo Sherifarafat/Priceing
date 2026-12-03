@@ -13,10 +13,11 @@ import {
   Search,
   Maximize2,
   Minimize2,
-  Loader2,
   Tag,
 } from 'lucide-react'
+import { BrandLoader } from '@/components/brand-loader'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
+import { BrandLogoMark } from '@/components/green-scan-logo'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -319,29 +320,29 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
   React.useEffect(() => {
     if (typeof window === 'undefined') return
     const prevTitle = document.title
-    const appName = merchant?.name ? `${merchant.name} — Green Scan` : 'Green Scan'
+    const appName = merchant?.name ? `${merchant.name} — Green POS` : 'Green POS'
     document.title = appName
 
     const origin = window.location.origin
     const manifestObj = {
       name: appName,
-      short_name: 'Green Scan',
+      short_name: 'Green POS',
       description: 'Smart Instant Barcode Price Scanner',
       start_url: window.location.href,
       scope: `${origin}/`,
       display: 'standalone',
       orientation: 'portrait',
-      background_color: '#00D632',
-      theme_color: '#00D632',
+      background_color: '#02F948',
+      theme_color: '#02F948',
       icons: [
         {
-          src: `${origin}/images/icon-192.png?v=3`,
+          src: `${origin}/images/icon-192.png?v=4`,
           sizes: '192x192',
           type: 'image/png',
           purpose: 'any maskable',
         },
         {
-          src: `${origin}/images/icon-512.png?v=3`,
+          src: `${origin}/images/icon-512.png?v=4`,
           sizes: '512x512',
           type: 'image/png',
           purpose: 'any maskable',
@@ -352,7 +353,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
     const blob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' })
     const blobUrl = URL.createObjectURL(blob)
     const linkEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
-    const prevHref = linkEl?.getAttribute('href') || '/manifest.webmanifest?v=3'
+    const prevHref = linkEl?.getAttribute('href') || '/manifest.webmanifest?v=4'
     if (linkEl) {
       linkEl.setAttribute('href', blobUrl)
     }
@@ -867,24 +868,12 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
               introPhase === 'exit' ? 'opacity-0 scale-90 -translate-y-4' : 'opacity-100 scale-100'
             }`}
           >
-            {/* Animated Dark Squircle Viewfinder Emblem */}
+            {/* Animated Brand Logo Emblem */}
             <div
-              className='relative size-24 rounded-[28px] bg-[#061006] shadow-[0_20px_50px_rgba(6,16,6,0.35)] flex items-center justify-center overflow-hidden mb-5'
+              className='relative size-24 rounded-[26px] bg-[#061006] p-1.5 shadow-[0_20px_50px_rgba(6,16,6,0.35)] flex items-center justify-center overflow-hidden mb-5'
               style={{ animation: 'scannerBadgePop 0.65s cubic-bezier(0.22,1,0.36,1) forwards' }}
             >
-              {/* Minimalist Viewfinder Corner Brackets */}
-              <div className='relative size-12'>
-                <span className='absolute top-0 left-0 w-3.5 h-3.5 border-t-[3px] border-l-[3px] border-[#00d632] rounded-tl-md' />
-                <span className='absolute top-0 right-0 w-3.5 h-3.5 border-t-[3px] border-r-[3px] border-[#00d632] rounded-tr-md' />
-                <span className='absolute bottom-0 left-0 w-3.5 h-3.5 border-b-[3px] border-l-[3px] border-[#00d632] rounded-bl-md' />
-                <span className='absolute bottom-0 right-0 w-3.5 h-3.5 border-b-[3px] border-r-[3px] border-[#00d632] rounded-br-md' />
-
-                {/* Sweeping Green Laser Line */}
-                <div
-                  className='absolute inset-x-0.5 h-[3px] rounded-full bg-[#00d632] shadow-[0_0_12px_#00d632]'
-                  style={{ animation: 'scannerLaserSweep 1.15s ease-in-out infinite' }}
-                />
-              </div>
+              <BrandLogoMark className='size-full' />
             </div>
 
             {/* Brand Title */}
@@ -893,7 +882,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
               style={{ animation: 'scannerFadeUp 0.55s cubic-bezier(0.22,1,0.36,1) 0.18s both' }}
             >
               <h1 className='text-3xl font-black tracking-tight text-[#061006]'>
-                Green Scan
+                Green POS
               </h1>
               <p className='text-xs font-extrabold uppercase tracking-[0.22em] text-[#061006]/70'>
                 {isArabicDevice ? 'امسح واعرف السعر فوراً' : 'Smart Instant Scanner'}
@@ -927,7 +916,7 @@ export function CustomerScanView({ qrToken, merchantId }: CustomerScanViewProps)
         <div className='absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-[#061006] bg-[#00d632] z-10'>
           {isStarting ? (
             <>
-              <Loader2 className='size-12 text-[#061006] animate-spin mb-4' />
+              <BrandLoader className='size-14 mb-4' ring inverted />
               <p className='text-sm font-bold text-[#061006]/80'>
                 {isArabicDevice ? 'جارٍ تشغيل الكاميرا…' : 'Starting camera…'}
               </p>

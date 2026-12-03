@@ -16,7 +16,7 @@ const demoCopy = {
     title: 'Start Free Demo',
     subPrefix: 'Enter your details & store info to launch a full 24-hour',
     subSuffix: 'merchant demo — saved 100% locally on your device.',
-    haveAccount: 'Already a Green Scan merchant?',
+    haveAccount: 'Already a Green POS merchant?',
     login: 'Log in',
     uploadLogo: 'Add store logo',
     changeLogo: 'Change logo',
@@ -192,7 +192,7 @@ export function SignUp() {
             {t.title}
           </h1>
           <p className='text-xs sm:text-[13px] text-muted-foreground text-center mt-1.5 max-w-md mx-auto leading-relaxed'>
-            {t.subPrefix} <span className='font-bold text-foreground'>Green Scan</span> {t.subSuffix}
+            {t.subPrefix} <span className='font-bold text-foreground'>Green POS</span> {t.subSuffix}
           </p>
 
           <div className='mt-6'>
